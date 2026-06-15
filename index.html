@@ -1,0 +1,2616 @@
+<!-- SyncDub — un gioco sul doppiaggio · studio "Real Dubbing" -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  html,body{margin:0;padding:0;background:radial-gradient(1200px 700px at 50% 30%,#171226 0%,#0c0a10 60%,#070609 100%);min-height:100vh;display:flex;align-items:center;justify-content:center;font-family:monospace}
+  #gameWrap{position:relative}
+  canvas#game{image-rendering:pixelated;image-rendering:crisp-edges;width:960px;max-width:98vw;height:auto;display:block;
+    border:2px solid #2a2438;border-radius:14px;
+    box-shadow:0 24px 90px rgba(0,0,0,.75),0 0 0 1px rgba(212,162,78,.18),0 0 60px rgba(212,162,78,.06)}
+  #nameBox{display:none;position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:#1b1626;border:3px solid #d4a24e;
+    border-radius:8px;padding:18px;z-index:10;text-align:center}
+  #nameBox label{color:#f3e8d2;font-size:14px;display:block;margin-bottom:10px;letter-spacing:.05em}
+  #nameBox input{background:#0c0a10;border:2px solid #5a4a78;color:#f3e8d2;font-family:monospace;font-size:16px;padding:8px 10px;
+    border-radius:4px;text-align:center;width:180px;outline:none}
+  #nameBox input:focus{border-color:#d4a24e}
+  #nameBox button{margin-top:12px;background:#d4a24e;border:none;color:#1b1626;font-family:monospace;font-weight:bold;
+    font-size:14px;padding:8px 18px;border-radius:4px;cursor:pointer}
+  #touch{display:none;position:fixed;inset:auto 0 10px 0;justify-content:space-between;padding:0 16px;pointer-events:none;z-index:9}
+  #touch .pad{display:grid;grid-template-columns:repeat(3,46px);grid-template-rows:repeat(3,46px);gap:2px;pointer-events:auto}
+  #touch button{background:rgba(70,60,100,.55);border:1px solid rgba(212,162,78,.4);color:#f3e8d2;font-size:18px;border-radius:8px;
+    font-family:monospace;touch-action:none}
+  #touch .act{display:flex;flex-direction:column;gap:8px;pointer-events:auto;justify-content:flex-end}
+  #touch .act button{width:62px;height:62px;border-radius:50%;font-size:13px;font-weight:bold}
+  @media (pointer:coarse){#touch{display:flex}}
+</style>
+
+<div id="gameWrap">
+  <canvas id="game" width="480" height="336"></canvas>
+  <div id="nameBox">
+    <label>Benvenutə in Real Dubbing!<br>Come ti chiami?</label>
+    <input id="nameInput" maxlength="12" placeholder="Il tuo nome">
+    <br><button id="nameOk">CONFERMA</button>
+  </div>
+</div>
+<div id="touch">
+  <div class="pad">
+    <span></span><button data-k="ArrowUp">▲</button><span></span>
+    <button data-k="ArrowLeft">◀</button><span></span><button data-k="ArrowRight">▶</button>
+    <span></span><button data-k="ArrowDown">▼</button><span></span>
+  </div>
+  <div class="act">
+    <button data-k="Escape">MENU</button>
+    <button data-k=" ">A</button>
+  </div>
+</div>
+
+<script>
+'use strict';
+/* ═══════════════════════════════════════════════════════════
+   SyncDub — RPG 2D sul doppiaggio · studio "Real Dubbing"
+   Tutti i personaggi sono di fantasia.
+   (Vuoi rinominare qualcuno? Cerca "CAST" qui sotto.)
+   ═══════════════════════════════════════════════════════════ */
+
+/* ── CAST (nomi modificabili) ── */
+const CAST={
+  reception:'Patrizia',
+  dir1:'Cesare Valenti',      // film drammatico, vecchia scuola
+  dir2:'Marina Allegri',      // animazione, vulcanica
+  dir3:'Max Tuono',           // videogiochi, urla sempre
+  coach:'Ottavia Scena',      // insegnante di teatro
+  trailer:'Gigi Brillante',   // la Voce dei trailer
+  sussurro:'Sofia Sussurro',  // regina dei sussurri
+  leggenda:'Aldo Ferrante',   // il leggendario
+  fonico:'Briga',             // fonico di sala
+  apprendista:'Nino',         // apprendista nel panico
+  runner:'Rina',              // runner del caffè
+  mostri:'Ettore',            // fa le voci dei mostri
+  canto:'Renzo Canto',        // maestro della sala musica
+  cuoca:'Lina',               // regina della mensa
+  fonica2:'Tina',             // fonica della sala 2, zen
+  fonico3:'Ruggero',          // fonico della sala 3, reduce
+  fonicoM:'Mezzo',            // fonico della sala musica
+  mixer:'Greta',              // fonica di mix, sente TUTTO
+  terrazza:'Vera Cielo',      // doppiatrice da terrazza
+  magazzino:'Otto',           // magazziniere filosofo
+};
+
+const TS=16, VW=480, VH=320, HUD=16;
+const cv=document.getElementById('game'), ctx=cv.getContext('2d');
+ctx.imageSmoothingEnabled=false;
+
+/* ── STATO ── */
+const G={
+  state:'title',           // title | intro | play | minigame | summary | ending
+  vehicle:'auto', titleSel:0,
+  room:'parcheggio', cam:{x:0,y:0,snap:true},
+  clock:450,               // 7:30 in minuti
+  clockAcc:0,
+  checkedIn:false, name:'',
+  day:1, shifts:[], shiftIdx:0,
+  rep:0, badDays:0, fans:new Set(), extrasToday:0,
+  history:[],
+  phone:{cool:26, busy:false},
+  fama:0, feed:[], feedNew:false, phoneUI:null,
+  errand:null, tips:{}, redoUsed:false,
+  gloss:new Set(), fp:false,
+  dayDone:false, gettone:false, teatroDone:false, teatroBonus:false,
+  golden:false, special:false,
+  lunch:false, buff:0, eventsToday:0, extrasDone:0, allScores:[],
+  audio:true, txtSpeed:2, outfit:0,
+  menu:null, dialog:null, mg:null, summary:null, ending:null,
+  introT:0, toast:null, flags:{},
+};
+const OUTFITS=[
+  {nome:'Felpa blu',     shirt:'#3a6ea5',pants:'#2a2a3a'},
+  {nome:'Giacca rossa',  shirt:'#a83232',pants:'#1d1d28'},
+  {nome:'Maglia verde',  shirt:'#3f8f4f',pants:'#5a4632'},
+  {nome:'Completo nero', shirt:'#23232b',pants:'#16161c'},
+  {nome:'Tuta gialla',   shirt:'#c9a227',pants:'#c9a227'},
+];
+const P={x:0,y:0,dir:2,frame:0,ft:0,moving:false,spd:78}; // dir: 0 su 1 dx 2 giù 3 sx
+
+/* ── AUDIO ── */
+let AC=null;
+function ac(){ if(!AC) AC=new (window.AudioContext||window.webkitAudioContext)(); return AC; }
+function tone(f,d=.07,type='square',v=.05,when=0){
+  if(!G.audio) return;
+  try{
+    const a=ac(),o=a.createOscillator(),g=a.createGain();
+    o.type=type;o.frequency.value=f;o.connect(g);g.connect(a.destination);
+    const t=a.currentTime+when;
+    g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.0001,t+d);
+    o.start(t);o.stop(t+d+.02);
+  }catch(e){}
+}
+const blip =()=>tone(620,.04,'square',.03);
+const okJ  =()=>{tone(523,.09);tone(659,.09,'square',.05,.09);tone(784,.14,'square',.05,.18);};
+const badJ =()=>{tone(330,.12);tone(247,.18,'square',.05,.12);};
+const step =()=>tone(196,.025,'triangle',.02);
+const ringT=()=>{tone(1175,.1,'sine',.05);tone(1397,.1,'sine',.05,.12);tone(1175,.1,'sine',.05,.3);tone(1397,.1,'sine',.05,.42);};
+const tromb=()=>{tone(233,.3,'sawtooth',.05);tone(220,.3,'sawtooth',.05,.32);tone(208,.3,'sawtooth',.05,.64);tone(175,.7,'sawtooth',.06,.96);};
+const dayJ =()=>{tone(392,.1,'square',.05);tone(523,.1,'square',.05,.11);tone(659,.1,'square',.05,.22);tone(784,.2,'square',.05,.33);};
+function applause(){ for(let i=0;i<34;i++)tone(900+Math.random()*2400,.03,'triangle',.014,Math.random()*1.8); }
+
+/* ── MAPPE ──
+ # muro  . pavimento  , moquette  t palco  a asfalto  l riga parcheggio
+ g erba  s marciapiede  r strada  z strisce strada
+ d porta  X scala
+ Oggetti alti (solidi): T scrivania  K bancone  S divano  P pianta  V distributore
+ B bacheca  C sedia  M leggio  E schermo  Y teca trofeo  W finestra(muro)
+*/
+const MAPS={};
+
+MAPS.parcheggio={ name:'PARCHEGGIO', outdoor:true, rows:[
+'gggggggggggggggggggggggggggggg',
+'gg##########################gg',
+'gg#WW####WW####WW####WW#####gg',
+'gg##########################gg',
+'gg############dd############gg',
+'gssssssssssssssssssssssssssssg',
+'gaaaaaaaaaaaaaaaaaaaaaaaaaaaag',
+'gallaallaallaallaallaallaalaag',
+'gallaallaallaallaallaallaalaag',
+'gallaallaallaallaallaallaalaag',
+'gaaaaaaaaaaaaaaaaaaaaaaaaaaaag',
+'gaaaaaaaaaaaaaaaaaaaaaaaaaaaag',
+'grrrrrrrrrrrrrrrrrrrrrrrrrrrrg',
+'grzzrrzzrrzzrrzzrrzzrrzzrrzzrg',
+'grrrrrrrrrrrrrrrrrrrrrrrrrrrrg',
+'gggggggggggggggggggggggggggggg',
+'ggPggggggPgggggggggPggggggPggg',
+'gggggggggggggggggggggggggggggg',
+]};
+MAPS.reception={ name:'RECEPTION', rows:[
+'##########################',
+'#W###W####WW####W###W#####',
+'#..........................'.slice(0,25)+'#',
+'#..B......KKKKKK.....XX..#',
+'#..........................'.slice(0,25)+'#',
+'#,,,,,,,,,,,,,,,,,,,,,,,,#',
+'#,SS,,,,,,,,,,,,,,,,,V,,,#',
+'#,,,,,,,,,,,,,,,,,,,,,,,,d',
+'#,SS,,,,,,,,,,,,,,,,,,,,,#',
+'#,,,,,,,,,,,,,,,,,,,,P,,,#',
+'#.........................'.slice(0,25)+'#',
+'#P.........................'.slice(0,24)+'P#',
+'############dd############',
+]};
+MAPS.corridoio={ name:'CORRIDOIO', rows:[
+'################################',
+'#####d#######d#######d####d###d#',
+'#..............................#',
+'#..............................#',
+'d...............................'.slice(0,31)+'d',
+'#..............................#',
+'#P............................P#',
+'################################',
+]};
+function salaRows(){return [
+'##################',
+'#####EEEEEEEE#####',
+'#................#',
+'#................#',
+'#.............TT.#',
+'#................#',
+'#,,,,,,,M,,,,,,,,#',
+'#,,,,,,,,,,,,,,,,#',
+'#................#',
+'#P..............P#',
+'########dd########',
+];}
+MAPS.sala1={name:'SALA 1',rows:salaRows(),screen:'film'};
+MAPS.sala2={name:'SALA 2',rows:salaRows(),screen:'anim'};
+MAPS.sala3={name:'SALA 3',rows:salaRows(),screen:'game'};
+MAPS.salam={name:'SALA MUSICA',rows:[
+'##################',
+'#####EEEEEEEE#####',
+'#................#',
+'#.NN.............#',
+'#.NN.............#',
+'#................#',
+'#,,,,,,,M,,,,,,,,#',
+'#,,,,,,,,,,,,,,,,#',
+'#................#',
+'#P..............P#',
+'########dd########',
+],screen:'music'};
+MAPS.teatro={ name:'TEATRO', rows:[
+'########################',
+'#tttttttttttttttttttttt#',
+'#tttttttttttttttttttttt#',
+'#tttttttttttttttttttttt#',
+'#......................#',
+'#..CC.CC.CC..CC.CC.CC..#',
+'#......................#',
+'#..CC.CC.CC..CC.CC.CC..#',
+'#......................#',
+'#P....................P#',
+'###########dd###########',
+]};
+MAPS.piano2={ name:'PIANO SUPERIORE', rows:[
+'############################',
+'#W####W####V###W####Y###W###',
+'#..........................#',
+'#XX........................#',
+'#...SS......TT.............#',
+'#..........................d',
+'#...SS.....................#',
+'d..................TTTT....#',
+'#........................XX#',
+'#P........................P#',
+'############################',
+]};
+MAPS.mensa={ name:'MENSA', rows:[
+'####################',
+'#W###W########W###W#',
+'#..................#',
+'#.........KKKKK....#',
+'#..TT..TT..........#',
+'d..CC..CC..........#',
+'#..................#',
+'#..TT..TT..TT......#',
+'#..CC..CC..CC......#',
+'#..................#',
+'#V................P#',
+'####################',
+]};
+MAPS.magazzino={ name:'MAGAZZINO', rows:[
+'################',
+'#TT..TT..TT..TT#',
+'#..............#',
+'#TT..TT........#',
+'#..............#',
+'#......TT..TTTT#',
+'#..............#',
+'#TT............#',
+'#P.............#',
+'#######dd#######',
+]};
+MAPS.mix={ name:'SALA MIX', screen:'mixer', rows:[
+'################',
+'####EEEEEEEE####',
+'#..............#',
+'#..TTTTTTTT....#',
+'#..............#',
+'#,,,,,,,,,,,,,,d',
+'#,,,,,,,,,,,,,,#',
+'#..SS..........#',
+'#P.............#',
+'################',
+]};
+MAPS.terrazza={ name:'TERRAZZA', outdoor:true, rows:[
+'gggggggggggggggggggg',
+'g##################g',
+'g#................#g',
+'g#..P..........P..#g',
+'g#................#g',
+'g#......SS........#g',
+'g#................#g',
+'g#................#g',
+'g#XX..............#g',
+'g##################g',
+]};
+
+/* normalizza righe e precalcola */
+for(const k in MAPS){const m=MAPS[k];const w=Math.max(...m.rows.map(r=>r.length));m.rows=m.rows.map(r=>r.padEnd(w,k==='parcheggio'?'g':'#'));m.w=w;m.h=m.rows.length;}
+const tileAt=(m,x,y)=>(y<0||y>=m.h||x<0||x>=m.w)?'#':m.rows[y][x];
+const SOLID='#TKSPVBCMEYWN';
+function isSolid(m,x,y){const c=tileAt(m,x,y);return SOLID.includes(c);}
+
+/* ── PORTE ── */
+const DOORS={
+ parcheggio:[{x:14,y:4,to:['reception',12,11,0]},{x:15,y:4,to:['reception',13,11,0]}],
+ reception:[{x:12,y:12,to:['parcheggio',14,5,2]},{x:13,y:12,to:['parcheggio',15,5,2]},
+            {x:25,y:7,to:['corridoio',1,4,1],gate:true},
+            {x:21,y:3,stair:true,to:['piano2',2,4,2]},{x:22,y:3,stair:true,to:['piano2',2,4,2]}],
+ corridoio:[{x:0,y:4,to:['reception',24,7,3]},{x:31,y:4,to:['teatro',12,9,0]},
+            {x:5,y:1,to:['sala1',8,9,0]},{x:13,y:1,to:['sala2',8,9,0]},{x:21,y:1,to:['sala3',8,9,0]},
+            {x:26,y:1,to:['salam',8,9,0]},{x:30,y:1,to:['magazzino',8,8,0]}],
+ sala1:[{x:8,y:10,to:['corridoio',5,2,2]},{x:9,y:10,to:['corridoio',5,2,2]}],
+ sala2:[{x:8,y:10,to:['corridoio',13,2,2]},{x:9,y:10,to:['corridoio',13,2,2]}],
+ sala3:[{x:8,y:10,to:['corridoio',21,2,2]},{x:9,y:10,to:['corridoio',21,2,2]}],
+ salam:[{x:8,y:10,to:['corridoio',26,2,2]},{x:9,y:10,to:['corridoio',26,2,2]}],
+ magazzino:[{x:7,y:9,to:['corridoio',30,2,2]},{x:8,y:9,to:['corridoio',30,2,2]}],
+ teatro:[{x:11,y:10,to:['corridoio',30,4,3]},{x:12,y:10,to:['corridoio',30,4,3]}],
+ piano2:[{x:1,y:3,stair:true,to:['reception',21,4,2]},{x:2,y:3,stair:true,to:['reception',21,4,2]},
+         {x:27,y:5,to:['mensa',1,5,1]},{x:0,y:7,to:['mix',13,5,3]},
+         {x:25,y:8,stair:true,to:['terrazza',4,8,1]},{x:26,y:8,stair:true,to:['terrazza',4,8,1]}],
+ mix:[{x:15,y:5,to:['piano2',1,7,1]}],
+ terrazza:[{x:2,y:8,stair:true,to:['piano2',24,8,3]},{x:3,y:8,stair:true,to:['piano2',24,8,3]}],
+ mensa:[{x:0,y:5,to:['piano2',26,5,3]}],
+};
+/* la scala in reception/piano2 è 'X' nella mappa: la rendo camminabile-trigger */
+
+/* ── DIRETTORI (profili con reazioni e battute) ── */
+const DIRECTORS={
+ cesare:{name:CAST.dir1,hair:'#cfcfcf',shirt:'#3a3a44',
+  react:{hi:["...vecchia scuola. Pulito, in misura, senza fronzoli. Mi ricordi me da giovane — e non è un complimento che faccio spesso.","Dirò il tuo nome in giro. Quando il telefono squilla, tu rispondi."],
+   mid:["C'è del mestiere, si sente. Ma il sync si rispetta come si rispetta un copione: sempre.","Forse ti richiamo. Forse. Intanto studia i grandi: ascolta, ascolta, ascolta."],
+   lo:["Figliolo... la pellicola non aspetta nessuno, e oggi non ti ha aspettato.","Il telefono non squillerà presto. Studia, e torna."]},
+  idle:["La sala è il mio confessionale. Parla piano e con rispetto.","Una volta abbiamo rifatto un anello quaranta volte. Il quarantunesimo era PERFETTO. Ecco perché esistono i quaranta prima.","Il labiale, ragazzi. Sempre il labiale.","Le pause non sono vuoti: sono battute senza parole. I grandi si riconoscono da come tacciono.","Oggi i ragazzi vogliono 'fare le voci'. Il doppiaggio non è fare le voci: è recitare con la SUA faccia e il TUO fiato.","Ho diretto in pellicola, in nastro, in digitale. Il labiale è rimasto l'unico che non mente."],
+  call:"Sono Valenti. Non faccio mai questi telefonate, prendila come un evento."},
+ marina:{name:CAST.dir2,hair:'#b8542a',shirt:'#d46a9a',
+  react:{hi:["MA CHE COLORI MERAVIGLIOSI!! Il gatto viola PIANGEREBBE di gioia se potesse vederti! Cioè, sentirti!","Ti faccio richiamare SUBITO, anzi no: ti scrivo io il nome sulla lavagna dei preferiti! Con il glitter!"],
+   mid:["Carino! Un po' di colore c'è, ma io ne voglio di PIÙ! Il pubblico ha sei anni: o brilli o cambiano canale!","Ti tengo d'occhio, eh! Lavora sulle emozioni e ci risentiamo prestissimo!"],
+   lo:["Mmm, tesoro... oggi i colori erano un po'... beige. E il beige nei cartoni NON ESISTE!","Non ti chiamo subito subito, ma non mollare: anche la pallina blu all'inizio rimbalzava male!"]},
+  idle:["Lo sai che le risate dei cartoni si registrano per ULTIME? Sennò poi ridi per tutto il turno!","Il mio primo lavoro? La voce di un broccolo. Un BROCCOLO. E l'ho fatto BENISSIMO.","Nei cartoni il pianto si fa col sorriso in faccia, sennò la voce si chiude. Paradossale, vero? BELLISSIMO, vero?!","Una volta ho diretto sette versi di animali in un turno solo. Il pappagallo doppiava il pappagallo. Vertigini!","I bambini sentono TUTTO: una battuta detta senza cuore la riconoscono al volo. Sono il pubblico più severo del mondo."],
+  call:"TESOROOO! Sono Marina! Indovina chi mi è appena mancato in sala?"},
+ max:{name:CAST.dir3,hair:'#222',shirt:'#9a2a2a',
+  react:{hi:["ECCOLO! IL COMANDANTE! Mi sono ALZATO IN PIEDI! IL FONICO SI È TOLTO I TAPPI PER SENTIRTI MEGLIO!","SEI NELLA MIA LISTA! QUELLA BUONA! TI RICHIAMO ANCHE PER I TRAILER! E IO NON LO DICO MAI!"],
+   mid:["DISCRETO! Ma la zona d'oro è D'ORO, non d'argento! L'energia va DOMATA, recluta!","Ti richiamo se mi salta un turno. TIENI IL TELEFONO CARICO!"],
+   lo:["RECLUTA... il cancello è caduto. Su di te. Metaforicamente. E anche un po' letteralmente.","Niente richiamo per ora. Vai in teatro, fatti dare il riscaldamento, e TORNA PIÙ FORTE!"]},
+  idle:["IO NON URLO. QUESTO È IL MIO VOLUME DA RIPOSO.","Sai quanti boss finali ho diretto? TUTTI. Anche quelli segreti.","GLI SFORZI! Nessuno pensa agli SFORZI! Salti, colpi, arrampicate: metà del doppiaggio di un videogioco è FIATO!","Una volta un attore ha perso la voce al provino. L'HO PRESO LO STESSO: il rantolo era PERFETTO per lo zombi!","La regola d'oro dell'urlo: parte dalla pancia, passa dal cuore, NON TOCCA MAI LA GOLA!"],
+  call:"RECLUTA! SONO TUONO! NON METTERE GIÙ!"},
+ gigi:{name:CAST.trailer,hair:'#2a2a2a',shirt:'#2a4a7a',
+  react:{hi:["IN UN MONDO... pieno di voci qualunque... oggi ne ho sentita UNA... vera. Complimenti, e non li faccio mai fuori orario.","Ti chiamo io. E quando chiamo io... il telefono trema."],
+   mid:["C'è il tono... ma il trailer è promessa, mistero, ATTESA. Tu oggi hai promesso a metà.","Forse ti richiamo. FORSE... QUEST'ESTATE."],
+   lo:["IN UN MONDO... dove quel turno è andato maluccio... un eroe si allena... e ci riprova.","Per ora niente richiamo. Ma il sequel si fa sempre, ricordalo."]},
+  idle:["Anche il silenzio... se lo dico io... sembra un trailer.","PROSSIMAMENTE... in questa sala... qualcosa di EPICO. Cioè, il turno delle nove.","Il segreto dell'oversound? Pesare ogni parola... come se costasse... DIECIMILA EURO. Perché costa diecimila euro.","Ho doppiato la pubblicità di un materasso... la gente si addormentava DALLA FIDUCIA.","UN SOLO UOMO... può dire 'mercoledì' e farlo sembrare un destino. Quell'uomo... fa il mio mestiere."],
+  call:"IN UN MONDO... dove i turni saltano all'ultimo... UN SOLO NUMERO... il tuo."},
+ sofia:{name:CAST.sussurro,hair:'#1a1a2a',shirt:'#7a7a9a',
+  react:{hi:["(sussurra) ...perfetto. Hai capito tutto: la calma è una forma di potenza. Benvenutə nel club dei silenziosi.","(sussurra) ...ti farò chiamare. Sottovoce, ma ti farò chiamare."],
+   mid:["(sussurra) ...bene... ma un sussurro non è una voce bassa: è un segreto detto a mille persone.","(sussurra) ...forse ti richiamo. Shhh. Non dirlo a nessuno."],
+   lo:["(sussurra) ...troppa... energia... i documentari si guardano col cuore a riposo.","(sussurra) ...riprova. Il silenzio è paziente, io un po' meno."]},
+  idle:["(sussurra) ...questa sala ha l'eco più gentile dell'edificio...","(sussurra) ...una volta ho doppiato un intero documentario sui ghiacciai. Pure i ghiacciai si sono addormentati.","(sussurra) ...il microfono sente anche i pensieri. Pensa cose gentili, quando incidi...","(sussurra) ...il sussurrato è l'urlo dei timidi. E noi timidi... vinciamo sempre sul lungo periodo...","(sussurra) ...lo sai che il sussurro stanca più dell'urlo? Il diaframma lavora il doppio... per farsi sentire la metà..."],
+  call:"(sussurra) ...pronto?... sono Sofia... ho bisogno di te..."},
+ canto:{name:CAST.canto,hair:'#7a5a9a',shirt:'#46708a',
+  react:{hi:["BRAVO! In battere, in levare, SEMPRE al posto giusto! Il pianoforte ti ringrazia, e lui non ringrazia MAI nessuno.","Ti richiamo per la prossima sigla. Anzi: per TUTTE le prossime sigle."],
+   mid:["C'è orecchio! Ma la sigla è matematica che balla: ogni nota al suo posto, sennò il pubblico inciampa.","Riproviamo presto. Il metronomo non dimentica, ma perdona."],
+   lo:["Ahi. Il ritmo ti ha aspettato, tu sei arrivato al ritornello dopo.","Per ora niente richiamo: prima il tempo, poi il talento. Funziona così dai tempi dei menestrelli."]},
+  idle:["Il pianoforte è accordato. Il pianista un po' meno.","Le sigle dei cartoni? Le canta il paese intero per trent'anni. MAI sbagliarne una.","Il doppiaggio cantato è il doppio del lavoro: il labiale E lo spartito. Chi lo fa bene cammina sull'acqua.","In levare, sempre in levare! Il battere lo trova chiunque: è il levare che fa la differenza.","Una sigla riuscita è un incantesimo di trenta secondi che dura tutta la vita. Roba da stregoni, il nostro mestiere."],
+  call:"Pronto! Canto! Ho una sigla orfana e un buco in scaletta: combinazione PERICOLOSA."},
+};
+const ROOM_DIR_DEFAULT={sala1:'cesare',sala2:'marina',sala3:'max',salam:'canto'};
+const DIR_HOME={cesare:'sala1',gigi:'sala1',marina:'sala2',sofia:'sala2',max:'sala3',canto:'salam'};
+const SALA_NAME={sala1:'SALA 1',sala2:'SALA 2',sala3:'SALA 3',salam:'SALA MUSICA'};
+const fmtH=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0');
+
+/* ── TURNI PER GIORNATA ── */
+function buildDay(d){
+  const S=(t,room,dirKey,prodotto,mg,cfg,titolo,sub,brief,extra)=>({
+    h:fmtH(t),t,room,sala:SALA_NAME[room],dirKey,prodotto,mg,cfg,titolo,sub,brief,score:null,special:false});
+  let list;
+  if(d===1) list=[
+   S(480,'sala1','cesare','Film drammatico','sync',{words:"Non ti chiedo di perdonarmi solo di ricordarti",speed:64},
+     '«SYNC PERFETTO»','SPAZIO quando la parola è sulla linea',
+     ["Dunque. Scena 42, anello 7. Pioggia, esterno notte. Lui ha sbagliato tutto e lo sa.","La battuta è una sola, ma pesa come un macigno: ogni parola deve cadere SUL labiale. Né prima, né dopo. SUL.","Il gioco è semplice: le parole passano sulla linea rossa. Tu premi SPAZIO quando ci sono SOPRA. Sync perfetto, capito?"]),
+   S(540,'sala2','marina','Cartone animato','emo',{rounds:3},
+     '«DAMMI I COLORI!»','guarda la sequenza, poi ripetila con le FRECCE',
+     ["Tesoro! Episodio 12: la pallina blu scappa, il gatto viola la insegue, il pubblico ha sei anni e ZERO pazienza!","Qui serve COLORE: gioia, tristezza, rabbia, paura. Te le mostro in sequenza e tu me le ridai uguali, con le frecce!","Giallo è GIOIA (su), blu è TRISTEZZA (giù), rosso è RABBIA (destra), viola è PAURA (sinistra). Memorizza e ripeti!"]),
+   S(600,'sala3','max','Videogioco','urlo',{zone:[.58,.85],time:10,label:"ZONA D'ORO"},
+     '«URLO DI BATTAGLIA»',"PESTA SPAZIO · resta nella ZONA D'ORO",
+     ["RECLUTA! Il cancello sta crollando, il comandante deve URLARE sopra l'esplosione, e tu sei il comandante!","Devi tenere l'energia nella ZONA D'ORO: pesta SPAZIO per caricare la voce, mollala e cala. Né troppo, né poco: D'ORO!","Dieci secondi di battaglia. Il fonico ha già i tappi. FAGLI RIMPIANGERE I TAPPI!"]),
+   S(660,'salam','canto','Jingle pubblicitario','ritmo',{notes:10,interval:.65},
+     '«IL JINGLE»','premi la FRECCIA giusta quando la nota tocca il cerchio',
+     ["Maestro Canto, piacere! Si parte facile: jingle di una catena di gelaterie. Otto secondi che il paese fischietterà per un'estate.","Le note scendono verso i cerchi: tu premi la freccia della corsia giusta QUANDO li toccano.","In battere, in levare, sempre a tempo. Il metronomo è già in moto: pronti?"]),
+  ];
+  else if(d===2) list=[
+   S(480,'sala1','gigi','Trailer cinematografico','attacco',{cues:6,win:.5},
+     '«IL TRAILER»','SPAZIO ESATTAMENTE al segnale · mai in anticipo',
+     ["Benvenutə nel MIO mondo. Oggi: trailer del filmone dell'estate. Sessanta secondi per vendere due ore.","Nel trailer conta UNA cosa: l'ATTACCO. Il montatore taglia, la luce si accende, e TU entri. Né un fotogramma prima, né uno dopo.","Quando si accende il VIA!, premi SPAZIO. Se parti in anticipo... io sospiro. E il mio sospiro fa più paura del drago."]),
+   S(540,'sala2','sofia','Documentario sussurrato','urlo',{zone:[.16,.42],time:10,label:'ZONA SUSSURRO',quiet:true},
+     '«IL SUSSURRO»','tocchi LEGGERI di SPAZIO · resta nella zona sussurro',
+     ["(sussurra) ...oggi niente urla. Documentario sulla notte artica: sei mesi di buio, voce di velluto.","(sussurra) ...tocca SPAZIO piano piano: poca energia, costante. Se sali troppo... svegli le renne.","(sussurra) ...dieci secondi di quiete perfetta. Shhh... si incide."]),
+   S(600,'salam','canto','Sigla cantata','ritmo',{notes:14,interval:.6},
+     '«LA SIGLA»','premi la FRECCIA giusta quando la nota tocca il cerchio',
+     ["Rieccoti! Oggi roba seria: la sigla di un cartone nuovo. Il paese la canterà per trent'anni, NIENTE pressione.","Quattordici note, niente sconti: la sigla o entra in testa o non esiste.","Il metronomo è in moto. Orecchie aperte, dita pronte."]),
+   S(660,'sala2','marina','Audiolibro per bambini','dizione',{notes:12,win:1.5},
+     '«LA NINNA NANNA DEL DRAGO»','premi la VOCALE mostrata (A E I O U) in tempo',
+     ["Tesoro, cambio di programma: AUDIOLIBRO! «Il drago che aveva paura del buio». Io piango dal capitolo due.","Per i bambini ogni parola dev'essere CRISTALLINA: e le parole si reggono sulle VOCALI. A-E-I-O-U, rotonde come biglie.","Ti mostro una vocale alla volta: tu la premi PRIMA che il cerchio si chiuda. Mangiarsi le vocali è VIETATO. Via!"]),
+  ];
+  else {
+   const special=G.rep>=8;
+   list=[
+   special?
+    Object.assign(S(480,'sala1','cesare','FILM EVENTO · Protagonista','sync',{words:"Io non sono la voce di qualcun altro io sono la mia",speed:80},
+     '«IL PROTAGONISTA»','SPAZIO quando la parola è sulla linea · più veloce!',
+     ["Chiudi la porta. Oggi è diverso: film evento, e la Direzione ha fatto il tuo nome per il PROTAGONISTA.","Monologo finale, macchina stretta sul viso: ogni sillaba è inquadrata. Il sync deve essere chirurgico.","È il turno che si racconta per anni. Vediamo se sei la voce che dicono. Pronto?"]),{special:true})
+   :S(480,'sala1','cesare','Film TV del pomeriggio','sync',{words:"Avremmo potuto dirci tutto e invece abbiamo taciuto",speed:68},
+     '«SYNC PERFETTO II»','SPAZIO quando la parola è sulla linea',
+     ["Film TV, scena del confronto in cucina. Sembra facile. Non lo è mai.","Stesse regole di sempre: la parola sulla linea, tu sul labiale.","Fammi vedere che il primo giorno non era un caso."]),
+   S(540,'sala3','max','Videogioco · BOSS FINALE','urlo',{zone:[.62,.84],time:12,label:"ZONA D'ORO"},
+     '«IL BOSS FINALE»',"PESTA SPAZIO · zona più stretta, 12 secondi",
+     ["RECLUTA! Oggi c'è il BOSS FINALE! Tre fasi! Lava! Un drago meccanico GIGANTE!","Zona d'oro più stretta e DODICI secondi: il drago non aspetta e io nemmeno!","Se ce la fai, il tuo urlo finisce nel gioco. PER SEMPRE. VAI!"]),
+   S(600,'sala2','marina','Cartone · Finale di stagione','emo',{rounds:4},
+     '«TUTTI I COLORI»','sequenze più lunghe · FRECCE',
+     ["TESORO! FINALE DI STAGIONE! La pallina blu e il gatto viola... DIVENTANO AMICI! Io ho GIÀ pianto tre volte!","Quattro round di emozioni, sequenze più lunghe: oggi mi serve TUTTA la tavolozza!","Il pubblico ha aspettato questo episodio per un anno. Facciamoglielo ricordare per dieci!"]),
+   S(660,'sala3','max','BRUSIO · Scena di folla','urlo',{zone:[.42,.74],time:14,label:'ZONA FOLLA'},
+     '«IL BRUSIO»','PESTA SPAZIO con costanza · tutta la sala incide con te',
+     ["ULTIMO TURNO DELLA SETTIMANA, E CI SIAMO TUTTI! Scena di stadio: servono CINQUANTA voci, ne abbiamo dodici, quindi URLIAMO COME CINQUANTA!","Si chiama BRUSIO: la folla che vive dietro i protagonisti. Niente parole vere, solo energia VIVA e COSTANTE.","Briga ha acceso tutti i microfoni. Lo studio intero in un anello solo. NON ROVINARLO!"]),
+  ];}
+  G.shifts=list; G.shiftIdx=0; G.dayDone=false;
+}
+/* turni extra offerti al telefono */
+const EXTRAS=[
+ {prodotto:'Spot biscotti',mg:'emo',cfg:{rounds:2},titolo:'«SPOT BISCOTTI»',sub:'ripeti le emozioni con le FRECCE',
+  brief:["Spot da trenta secondi: famiglia, colazione, biscotti che sorridono. SORRIDONO. Emozioni rapide e pulite, via!"]},
+ {prodotto:'Promo radio',mg:'sync',cfg:{words:"Solo questa settimana il grande festival delle voci",speed:70},titolo:'«PROMO RADIO»',sub:'SPAZIO quando la parola è sulla linea',
+  brief:["Promo radio, ritmo serrato: la radio non ha immagini, il sync ce l'hai solo tu in testa. Zero sbavature."]},
+ {prodotto:'Audioguida museo',mg:'urlo',cfg:{zone:[.28,.55],time:9,label:'ZONA CALMA',quiet:true},titolo:'«AUDIOGUIDA»',sub:'tocchi leggeri di SPAZIO · resta nella zona calma',
+  brief:["Audioguida per un museo: voce calda, controllata, mai sopra le righe. I quadri non si spaventano, ma i visitatori sì."]},
+ {prodotto:'Ridoppiaggio anime','mg':'ritmo',cfg:{notes:10,interval:.55},titolo:'«COLPI DI SCENA»','sub':'FRECCIA giusta quando la nota tocca la linea',
+  brief:["Ridoppiaggio di un anime di combattimenti: ogni colpo ha il suo verso, ogni verso il suo tempo. A ritmo!"]},
+ {prodotto:'Trailer film horror',mg:'attacco',cfg:{cues:7,win:.45},titolo:'«IL TRAILER MALEDETTO»',sub:'SPAZIO ESATTAMENTE al segnale',
+  brief:["Trailer horror: gli attacchi cadono sui jump-scare. Sbagli l'attacco, e lo spavento... fa ridere. Concentrazione."]},
+ {prodotto:'Audiolibro di poesie',mg:'dizione',cfg:{notes:10,win:1.3},titolo:'«VOCALI D\'AUTORE»',sub:'premi la VOCALE mostrata in tempo',
+  brief:["Poesie del Novecento: qui le vocali sono TUTTO. Una A chiusa e il verso muore. Cristalline, mi raccomando."]},
+];
+
+/* ── DIALOGHI ── */
+function say(pages,opt){ // opt:{name,choice:{opts,cb},cb}
+  G.dialog={pages:Array.isArray(pages)?pages:[pages],i:0,ch:0,t:0,done:false,
+    name:(opt&&opt.name)||null,choice:(opt&&opt.choice)||null,sel:0,cb:(opt&&opt.cb)||null,choosing:false};
+}
+function dlgAdvance(){
+  const d=G.dialog; if(!d) return;
+  const page=d.pages[d.i];
+  if(d.ch<page.length){ d.ch=page.length; return; }     // completa subito
+  if(d.i<d.pages.length-1){ d.i++; d.ch=0; blip(); return; }
+  if(d.choice && !d.choosing){ d.choosing=true; blip(); return; }
+  if(d.choice && d.choosing){
+    const c=d.choice; G.dialog=null; tone(740,.06);
+    c.cb(d.sel); return;
+  }
+  const cb=d.cb; G.dialog=null; if(cb) cb();
+}
+function wrap(t,maxw){
+  const words=t.split(' '),lines=[];let cur='';
+  for(const w of words){ const test=cur?cur+' '+w:w;
+    if(ctx.measureText(test).width>maxw){lines.push(cur);cur=w;}else cur=test;}
+  if(cur)lines.push(cur);return lines;
+}
+
+/* ── NPC ── */
+function npc(o){return Object.assign({x:0,y:0,dir:2,frame:0,ft:0,wt:0,vx:0,vy:0,
+  spd:26,wander:null,skin:'#e8b88a',hair:'#3a2a20',shirt:'#777',pants:'#444',static:false},o);}
+const _lastPick={};
+const rndOf=a=>{
+  if(a.length<=1)return a[0];
+  const key=String(a[0]).slice(0,28)+'|'+a.length;
+  let i; do{ i=Math.floor(Math.random()*a.length); }while(i===_lastPick[key]);
+  _lastPick[key]=i; return a[i];
+};
+
+const NPCS=[
+ npc({id:'recep',room:'reception',x:12.5*TS,y:2.6*TS,dir:2,static:true,hair:'#7a3030',shirt:'#8a5a9a',
+   name:CAST.reception, talk:()=>receptionTalk()}),
+ npc({id:'dir1',room:'sala1',dirRoom:'sala1',x:8.5*TS,y:4.5*TS,dir:2,static:true,hair:'#cfcfcf',shirt:'#3a3a44',
+   dirKey:'cesare',name:CAST.dir1, talk:()=>salaTalk('sala1')}),
+ npc({id:'dir2',room:'sala2',dirRoom:'sala2',x:8.5*TS,y:4.5*TS,dir:2,static:true,hair:'#b8542a',shirt:'#d46a9a',
+   dirKey:'marina',name:CAST.dir2, talk:()=>salaTalk('sala2')}),
+ npc({id:'dir3',room:'sala3',dirRoom:'sala3',x:8.5*TS,y:4.5*TS,dir:2,static:true,hair:'#222',shirt:'#9a2a2a',
+   dirKey:'max',name:CAST.dir3, talk:()=>salaTalk('sala3')}),
+ npc({id:'dirM',room:'salam',dirRoom:'salam',x:8.5*TS,y:4.5*TS,dir:2,static:true,hair:'#7a5a9a',shirt:'#46708a',
+   dirKey:'canto',name:CAST.canto, talk:()=>salaTalk('salam')}),
+ npc({id:'fonico',room:'sala1',x:14.5*TS,y:3.6*TS,dir:3,static:true,hair:'#555',shirt:'#4a6a4a',
+   name:CAST.fonico, talk:()=>say(rndOf([
+     "Se senti 'pop' sulla P... il problema non è il microfono. Sei tu.",
+     "Una volta un attore ha starnutito su 47 anelli di fila. Li ho tenuti tutti. Per ricatto.",
+     "Il silenzio perfetto non esiste. C'è sempre uno stomaco che brontola.",
+     ...(G.rep>=8?["Ti ho equalizzato apposta un preset. Lo chiamo col tuo nome. Non farmi pentire dell'onore."]:[]),
+     ...(G.day>=2?["Ieri ho riascoltato i tuoi anelli a casa. Sì, mi porto il lavoro a casa. No, non ne vado fiero."]:[]),
+   ]),{name:CAST.fonico})}),
+ npc({id:'coach',room:'teatro',x:11.5*TS,y:3*TS,dir:2,static:true,hair:'#d4a24e',shirt:'#6a3a8a',
+   name:CAST.coach, talk:()=>coachTalk()}),
+ npc({id:'trailer',room:'reception',x:6*TS,y:8*TS,wander:[3,6,15,10],hair:'#2a2a2a',shirt:'#2a4a7a',
+   name:CAST.trailer, talk:()=>{unlockTerm('oversound');say(rndOf([
+     "IN UN MONDO... dove il caffè della macchinetta è SEMPRE finito... un solo uomo... aspetta il suo turno.",
+     "QUEST'ESTATE... preparati... alla FILA... per il bagno del primo piano.",
+     "Parlo sempre così. Anche al supermercato. «UN SOLO UOMO... e tre offerte sul tonno.»",
+     "Il mio lavoro si chiama OVERSOUND: voce senza labiale. Libertà totale... E GRANDE RESPONSABILITÀ.",
+   ]),{name:CAST.trailer});}}),
+ npc({id:'sussurro',room:'corridoio',x:8*TS,y:4*TS,wander:[2,2,28,5],hair:'#1a1a2a',shirt:'#7a7a9a',
+   name:CAST.sussurro, talk:()=>say(rndOf([
+     "(sussurra) ...faccio solo sussurri. Documentari, thriller, audiolibri della buonanotte...",
+     "(sussurra) ...una volta ho urlato. Si è rotto un vetro. Mai più.",
+     "(sussurra) ...senti che acustica, questo corridoio... shhh...",
+   ]),{name:CAST.sussurro})}),
+ npc({id:'leggenda',room:'piano2',x:6*TS,y:5.5*TS,wander:[3,4,12,8],hair:'#dddddd',shirt:'#5a4632',spd:16,
+   name:CAST.leggenda, talk:()=>{
+    if(G.day>=3&&!G.flags.aldoGift&&G.checkedIn){
+      G.flags.aldoGift=true; G.tips.sala1=true; okJ();
+      say(["Vieni qui, ragazzo mio. Lo so che giorno è oggi. Lo sanno anche i muri, e i muri qui sentono benissimo.",
+        "Quarant'anni fa, prima del MIO turno più importante, Ferruccio mi prese da parte e mi disse una cosa sola.",
+        "«Non doppiare il personaggio. Lascia che il personaggio doppi te.» Non l'ho mai capita del tutto. Ha sempre funzionato.",
+        "(Aldo ti stringe la spalla. La battuta segreta è tua: CONSIGLIO attivo per la Sala 1!)"],{name:CAST.leggenda});
+      return;
+    }
+    say(rndOf([
+     "Ho dato la voce a un gladiatore, a un detective e a un frigorifero parlante. Il frigorifero era il più difficile.",
+     "Ai miei tempi gli anelli si facevano in pellicola. Se sbagliavi, sentivi il direttore sospirare. Quel sospiro, ragazzo mio, te lo sogni di notte.",
+     "Un orco verde una volta mi disse che gli orchi hanno gli strati. Come le cipolle. Sciocchezze? Mah. Però ci penso ancora.",
+     "Il segreto? Ascoltare. Il novanta percento del doppiaggio è ascoltare. L'altro dieci è non mangiare aglio a pranzo.",
+     "Certi divi americani vollero conoscere di persona le loro voci italiane. Quando il mestiere è fatto bene, si sente fino a Hollywood.",
+     "Ho rifiutato una saga spaziale intera, per orgoglio. Il mio commercialista ancora non mi saluta.",
+     "Una volta ho pianto in sala per davvero. Il direttore disse 'buona la prima' e nessuno seppe mai che era vero.",
+     "Sono salito in terrazza stamattina. C'è una ragazza che fa i vocalizzi ai piccioni. Il mestiere è in buone mani.",
+     ...(G.fama>=14?["Ti ho sentito su quel coso... VoxPop. Ai miei tempi la fama arrivava per posta. Più lenta, ma profumava di carta."]:[]),
+    ]),{name:CAST.leggenda});
+   }}),
+ npc({id:'nino',room:'parcheggio',x:11*TS,y:6.2*TS,wander:[6,6,20,7],hair:'#6a4a2a',shirt:'#88aa66',spd:34,
+   name:CAST.apprendista, talk:()=>say(rndOf(
+     G.day===1?[
+     "A-E-I-O-U. A-E-I-O-U. Scusa, ripasso le vocali. Oggi ho il provino. A-E-I-O-U.",
+     "Dicono che dentro c'è un pesce smemorato da doppiare. O era un attore smemorato? Non ricordo.",
+     "Ho fatto un provino per un pupazzetto verde spaziale. Parlava tutto al contrario. Bocciato io sono stato.",
+     ]:G.day===2?[
+     "HO PASSATO IL PROVINO! Cioè... mi hanno detto 'ci faremo sentire'! È UN SÌ, vero? VERO?!",
+     "Oggi seguo il fonico. Dice che si impara più dai cavi che dai copioni. I cavi finora non mi hanno insegnato niente.",
+     "Tu come fai a sembrare così... calmə? Io ho bevuto tre camomille e niente.",
+     ]:[
+     "Oggi ho il mio primo turno VERO. Tre parole. TRE. Le ripasso da ieri sera: 'Sì, mio capitano'. No aspetta... 'Sì, capitano mio'?!",
+     "Se ce l'hai fatta tu... no, scusa, è uscita malissimo. Volevo dire: SEI IL MIO MITO.",
+     "Mi hanno detto di non guardare il direttore negli occhi. Scherzavano. CREDO scherzassero.",
+     ]),{name:CAST.apprendista})}),
+ npc({id:'rina',room:'piano2',x:16*TS,y:5*TS,wander:[4,2,24,8],spd:55,hair:'#a8552a',shirt:'#e0e0e0',
+   name:CAST.runner, talk:()=>say(rndOf([
+     "Sette caffè, due deca, un ginseng e una camomilla per il direttore della Tre. NON chiedere della camomilla.",
+     "Corro perché se il caffè arriva freddo in sala, divento io il prossimo cattivo da doppiare.",
+   ]),{name:CAST.runner})}),
+ npc({id:'mostri',room:'parcheggio',x:18*TS,y:5.6*TS,dir:2,static:true,hair:'#1a1a1a',shirt:'#3a3a3a',
+   name:CAST.mostri, talk:()=>say(rndOf([
+     "(voce cavernosa) Dicono che il fumo rovini la voce. Infatti io faccio i mostri. GRRRAAAH. Visto?",
+     "(voce cavernosa) Ho doppiato tre demoni, un drago e un commercialista. Il commercialista faceva più paura.",
+     "(voce cavernosa) Vuoi un segreto? La voce da mostro... è solo la mia voce del lunedì mattina.",
+   ]),{name:CAST.mostri})}),
+ npc({id:'cuoca',room:'mensa',x:12.5*TS,y:2.6*TS,dir:2,static:true,hair:'#8a6a3a',shirt:'#e8e0d0',
+   name:CAST.cuoca, talk:()=>cuocaTalk()}),
+ npc({id:'affamato',room:'mensa',x:6*TS,y:8*TS,wander:[2,6,16,9],hair:'#4a3a6a',shirt:'#6a8a5a',
+   name:'Furio', talk:()=>say(rndOf([
+     "Mangio veloce: alle dieci doppio un cuoco stellato. Mi preparo col metodo.",
+     "Una volta ho doppiato una scena di banchetto a stomaco vuoto. MAI. PIÙ.",
+     "(a bocca piena) Mh... mhh-mh... scusa. Dizione perfetta solo a stomaco pieno.",
+     ...(G.fama>=14?["Aspetta... tu sei la voce di cui parlano su VoxPop! Posso... posso mandarti un vocale da firmare?"]:[]),
+   ]),{name:'Furio'})}),
+ npc({id:'fonica2',room:'sala2',x:14.5*TS,y:3.6*TS,dir:3,static:true,hair:'#9a7a4a',shirt:'#5a7a8a',
+   name:CAST.fonica2, talk:()=>fonicoTalk('sala2',CAST.fonica2,[
+     "Io equalizzo col respiro. Inspiro sui bassi, espiro sugli alti. Il mixer lo sa.",
+     "In questa sala si incidono le emozioni. Io le ascolto tutte, e non piango mai. Quasi mai.",
+     "I cartoni sembrano facili. Poi guardi il direttore piangere su una pallina blu e capisci.",
+     "Il silenzio tra due battute vale quanto le battute. A volte di più.",
+   ])}),
+ npc({id:'fonico3',room:'sala3',x:14.5*TS,y:3.6*TS,dir:3,static:true,hair:'#3a3a3a',shirt:'#7a5a3a',
+   name:CAST.fonico3, talk:()=>fonicoTalk('sala3',CAST.fonico3,[
+     "Dodici anni di urla in cuffia. Ho l'orecchio sinistro che fischia in DO. Ci ho fatto pace.",
+     "Quando Max dice 'volume da riposo'... io abbasso di sei decibel. PRIMA che parli.",
+     "Il limitatore è il mio migliore amico. L'unico, direi, con questi orari.",
+     "Una volta un urlo ha fatto cadere un pannello. L'abbiamo tenuto in colonna. Suonava BENISSIMO.",
+   ])}),
+ npc({id:'fonicoM',room:'salam',x:14.5*TS,y:3.6*TS,dir:3,static:true,hair:'#c0c0c8',shirt:'#4a4a6a',
+   name:CAST.fonicoM, talk:()=>fonicoTalk('salam',CAST.fonicoM,[
+     "Mi chiamano Mezzo perché sento il quarto di tono. Il mezzo quarto, pure. È una condanna.",
+     "Il maestro dirige a memoria. Io registro a memoria. Il metronomo ci guarda e giudica.",
+     "Le sigle sono matematica travestita da festa. Il mio lavoro è non far vedere la matematica.",
+   ])}),
+ npc({id:'mixer',room:'mix',x:7*TS,y:4.6*TS,dir:2,static:true,hair:'#8a3a5a',shirt:'#2a3a4a',
+   name:CAST.mixer, talk:()=>gretaTalk()}),
+ npc({id:'vera',room:'terrazza',x:9*TS,y:5.5*TS,wander:[3,3,15,7],spd:18,hair:'#e0d0b0',shirt:'#9ab0c8',
+   name:CAST.terrazza, talk:()=>say(rndOf([
+     "Salgo qui tra un anello e l'altro. La voce ha bisogno di cielo, ogni tanto.",
+     "Vedi quell'antenna? Da lì passano le voci di tutta la città. Anche la tua, ormai.",
+     "Faccio vocalizzi guardando i tetti. I piccioni ormai mi fanno i cori.",
+     "Il segreto della terrazza? Qui nessuno ti dirige. Si respira e basta.",
+     ...(G.day>=3?["Ultimo giorno, eh? Lo sento dalla tua camminata. Vai tranquillə: il cielo è lo stesso anche per le voci famose."]:[]),
+   ]),{name:CAST.terrazza})}),
+ npc({id:'otto',room:'magazzino',x:4*TS,y:6.5*TS,wander:[1,2,13,8],spd:12,hair:'#6a6a6a',shirt:'#5a5244',
+   name:CAST.magazzino, talk:()=>say(rndOf([
+     "Qui dentro c'è un microfono per ogni voce che è passata di là. Io li spolvero. Loro si ricordano.",
+     "Cerca pure, ma NON aprire la scatola con scritto 'NON APRIRE'. Non perché sia pericolosa. Per principio.",
+     "Il magazzino è la memoria dello studio. Io sono il bibliotecario. I topi sono i critici.",
+     "Vuoi sapere un segreto? Il Sync d'Oro del 1987... ne esistono DUE. Uno è quassù. Da qualche parte.",
+     "Ogni cavo qui dentro ha registrato qualcosa di bello. Tranne quello verde. Quello ha registrato solo guai.",
+   ]),{name:CAST.magazzino})}),
+];
+
+/* ── INTERAGIBILI / EASTER EGG ── */
+const ITEMS={
+ parcheggio:[
+  {x:10,y:4,w:4,h:1,name:'Insegna', f:()=>say("«REAL DUBBING — Studio di doppiaggio dal 1972». Sotto, più piccolo: «Si prega di non urlare nel parcheggio. Per quello c'è la Sala 3.»")},
+  {x:0,y:0,carSpot:true},
+ ],
+ reception:[
+  {x:3,y:3,w:1,h:1,name:'Bacheca', f:()=>bacheca()},
+  {x:21,y:6,w:1,h:1,name:'Distributore', f:()=>vending()},
+  {x:10,y:3,w:6,h:1,name:'Bancone', f:()=>say("Il bancone della reception. C'è un campanellino con un cartello: «Suonare con intenzione.»")},
+  {x:21,y:9,w:1,h:1,name:'Pianta', f:()=>say(rndOf([
+    "Una pianta finta. C'è un bigliettino: «Io parlo solo se mi doppiano.»",
+    "Qualcuno l'ha chiamata 'Piantina'. Sul vaso c'è scritto: NON DOPPIARE LE PIANTE.",
+  ]))},
+  {x:1,y:11,w:1,h:1,name:'Pianta', f:()=>say("Questa invece è vera. Forse. Nessuno ha il coraggio di chiederglielo.")},
+ ],
+ corridoio:[
+  {x:9,y:1,w:1,h:1,name:'Poster', f:()=>say(["Un poster d'epoca: «VIA COL TUONO». Un classico... più o meno.","Sotto, una targhetta vera: il doppiaggio italiano nasce negli anni '30, quando le major aprirono i primi stabilimenti a Roma."])},
+  {x:17,y:1,w:1,h:1,name:'Poster', f:()=>say("Il poster di un orco verde di un film famoso. Qualcuno ha scritto sotto a penna: «GLI STRATI!!»")},
+  {x:25,y:1,w:1,h:1,name:'Poster', f:()=>say(["Un poster: «IL RE LEONCINO». Il direttore giura che l'originale l'hanno doppiato qui. Nessuno gli crede.","Però la criniera disegnata è oggettivamente bellissima."])},
+  {x:27,y:1,w:2,h:1,name:'Bagno', f:()=>{
+    if(G.flags.bath){ say("Libero, finalmente. Dentro c'è ancora l'eco di una risata oggettivamente perfetta."); return; }
+    if(G.day>=2){ G.flags.bath=true; okJ();
+      say(["La porta si spalanca di colpo!","Ne esce un tizio con gli occhiali appannati e un copione sotto il braccio: «Scusate l'attesa. Stavo cercando la risata del cattivo. L'ho TROVATA.»","(Se ne va ridendo in un modo oggettivamente eccellente.)"]); return; }
+    say(rndOf([
+    "Occupato. Da venti minuti. Da dentro arrivano risate provate in sette modi diversi.",
+    "Occupato. Qualcuno sta facendo «MUAHAHAHA» in loop. Sembra un provino. Speri sia un provino.",
+    "Libero! ...no, scherzo. Occupato.",
+  ]));}},
+ ],
+ sala1:[{x:8,y:6,w:1,h:1,name:'Leggio', f:()=>say("Il leggio della Sala 1. Sul copione qualcuno ha scritto: «respira PRIMA della battuta, non durante».")},
+        {x:5,y:1,w:8,h:1,name:'Schermo', f:()=>say("Sullo schermo gira la scena del giorno. Sguardi pesanti, tagli precisi. Roba seria.")}],
+ sala2:[{x:8,y:6,w:1,h:1,name:'Leggio', f:()=>say("Il leggio della Sala 2. È pieno di adesivi colorati. Uno dice: «SORRIDI, SI SENTE!»")},
+        {x:5,y:1,w:8,h:1,name:'Schermo', f:()=>say("Sullo schermo un cartone: una pallina blu rimbalza dappertutto inseguita da un gatto viola. Arte.")}],
+ sala3:[{x:8,y:6,w:1,h:1,name:'Leggio', f:()=>say("Il leggio della Sala 3 ha i segni delle unghie. E un cartello: «NON sputare sul microfono. Di nuovo.»")},
+        {x:5,y:1,w:8,h:1,name:'Schermo', f:()=>say("Sullo schermo: esplosioni, un cancello che crolla, soldati ovunque. Il fonico ha i tappi già pronti.")}],
+ salam:[{x:8,y:6,w:1,h:1,name:'Leggio', f:()=>say("Il leggio della Sala Musica ha un metronomo incollato sopra. Ticchetta anche da spento. Giura il fonico.")},
+        {x:2,y:3,w:2,h:2,name:'Pianoforte', f:()=>say(rndOf(["Il pianoforte di sala. Sopra c'è scritto: «Accordato. Il pianista un po' meno.»","Sotto il coperchio qualcuno ha nascosto un copione. Pagina 42, ovviamente."]))},
+        {x:5,y:1,w:8,h:1,name:'Schermo', f:()=>say("Sullo schermo scorrono note e una sigla animata. Ti entra in testa in quattro secondi netti.")}],
+ teatro:[{x:1,y:1,w:22,h:3,name:'Palco', f:()=>say("Il palco del teatro interno. Odore di legno e di monologhi.")}],
+ mensa:[
+  {x:10,y:3,w:5,h:1,name:'Bancone', f:()=>say(["MENÙ DI OGGI — Pasta dell'Anello (al pomodoro) · Cotoletta del Direttore · Tiramisù «Buona la prima».","In fondo, scritto a mano: «L'aglio è bandito dal 1998. Sappiamo tutti perché.»"])},
+  {x:3,y:4,w:2,h:1,name:'Tavolo', f:()=>say("Qualcuno ha lasciato un copione unto. Aperto a pagina 42. Sempre pagina 42.")},
+  {x:1,y:10,w:1,h:1,name:'Distributore', f:()=>vending()},
+ ],
+ piano2:[
+  {x:20,y:1,w:1,h:1,name:'Teca', f:()=>{
+     if(G.golden) say(["Il «Sync d'Oro 1987»... e accanto, una targhetta nuova di zecca con un nome inciso: «"+(G.name||'?')+"».","Qualcuno della direzione ha scritto sotto, a matita: 'questa resta'."]);
+     else if(G.day>=2||G.dayDone) say(["Il «Sync d'Oro 1987». Targhetta: 'Al miglior anello mai chiuso'.","...accanto c'è uno spazio vuoto, con una targhetta senza nome. Per ora."]);
+     else say("Una teca con un microfono d'oro: «Sync d'Oro 1987 — Al miglior anello mai chiuso». C'è spazio per un altro premio, lì accanto.");}},
+  {x:11,y:1,w:1,h:1,name:'Distributore', f:()=>vending()},
+  {x:12,y:4,w:2,h:1,name:'Tavolino', f:()=>say(rndOf(["Riviste di settore. Una copertina: «SYNC — il labiale è morto, viva il labiale».","Un cruciverba a metà. 4 verticale: 'si chiude in sala'. Qualcuno ha scritto ANELLO. Qualcun altro ha cancellato e scritto PORTA."]))},
+  {x:19,y:7,w:4,h:1,name:'Ufficio', f:()=>{
+    if(G.day>=2&&G.rep>=8&&!G.flags.dirMeet&&G.checkedIn){
+      G.flags.dirMeet=true; okJ();
+      say(["Bussi. Da dietro la porta a vetri smerigliati, una voce bassissima: «Avanti... anzi no. Resti lì: la porta filtra meglio.»",
+        "«Lei è la voce nuova, vero? Maestrini. Direzione. Non si vede mai nessuno, qui dentro: si SENTE soltanto.»",
+        "«Le dico una cosa sola: stiamo preparando il FILM EVENTO. Cerchiamo una voce protagonista. Le voci girano... e la sua gira bene.»",
+        "«Continui così fino a domani, e quel leggio in Sala 1 potrebbe avere il suo nome sopra. Ora vada: le scadenze non si doppiano.»",
+        "(La porta non si è mai aperta. Ma qualcosa, lì dentro, è cambiato.)"],{name:'??? (Direzione)'});
+      return;
+    }
+    say(G.flags.dirMeet?"La porta della Direzione. Da dentro, il ticchettio di una tastiera e — giureresti — un metronomo.":
+      G.badDays>0?"La scrivania della direzione. La targa «Le scadenze non si doppiano: si rispettano» oggi sembra guardarti male.":
+      "La scrivania della direzione. Una targa: «Le scadenze non si doppiano: si rispettano.»");}},
+ ],
+ magazzino:[
+  {x:7,y:5,w:2,h:1,name:'Casse', f:()=>say(rndOf(["Casse di cavi. Un'etichetta: «XLR buoni», un'altra: «XLR bugiardi».","Una cassa è piena di cuffie spaiate. Da qualche parte esiste il magazzino delle altre metà."]))},
+  {x:1,y:1,w:2,h:1,name:'Scatola', f:()=>{
+     G.flags.box=(G.flags.box||0)+1;
+     const v=["Una scatola con scritto a pennarello: «NON APRIRE».","La scatola ti fissa. «NON APRIRE», ribadisce.","Ci riprovi. La scritta non è cambiata: «NON APRIRE». Otto, dall'angolo, scuote la testa.","E va bene. La apri di un dito... dentro c'è SOLO un'altra scatola. Con scritto «TE L'AVEVO DETTO»."];
+     say(v[Math.min(G.flags.box-1,v.length-1)]); if(G.flags.box===4)tone(220,.2,'sawtooth',.06);}},
+  {x:13,y:5,w:3,h:1,name:'Mensola', f:()=>say(rndOf(["Un microfono a nastro del 1972, lucidato a specchio. La targhetta: «Ha sentito cose che voi umani...».","Bobine di nastro magnetico. Una è etichettata: «URLA, ASSORTITE — maneggiare con cuffie»."]))},
+  {x:1,y:7,w:2,h:1,name:'Angolo buio', f:()=>{
+     if(!G.flags.sync2&&G.flags.box>=4){G.flags.sync2=true;okJ();
+       say(["Dietro le casse, avvolto in un telo... un MICROFONO D'ORO. Il secondo Sync d'Oro del 1987!","Otto aveva ragione. Sul retro, un'incisione: «Per chi cerca anche dove non serve». Lo rimetti a posto: certe leggende stanno bene al buio."]);}
+     else say("Polvere, un telo, casse accatastate. C'è qualcosa, là dietro... ma servirebbe un motivo per frugare davvero.");}},
+ ],
+ mix:[
+  {x:3,y:3,w:8,h:1,name:'Console', f:()=>say(rndOf(["La console di mix: duecento fader, e Greta li conosce per nome. Quello rotto si chiama 'Lazzaro'.","Sopra un fader c'è un adesivo: «NON TOCCARE — sì, proprio TU».","Lo schermo mostra tre colonne: DIALOGHI, MUSICA, EFFETTI. La tua voce è da qualche parte, lì in mezzo."]))},
+  {x:3,y:7,w:2,h:1,name:'Divano del mix', f:()=>say(rndOf(["Il divano dove i direttori 'ascoltano a occhi chiusi'. Russare durante il mix è considerato un parere tecnico.","Tra i cuscini: tre penne, un copione del 2019 e un gettone. Non TUO, però. Lo lasci."]))},
+ ],
+ terrazza:[
+  {x:14,y:3,w:2,h:1,name:'Antenna', f:()=>say(rndOf(["L'antenna dello studio. Vera giura che nelle notti limpide trasmette da sola repliche di vecchi caroselli.","Un cartello arrugginito: «Non appendere panni. Non appendere speranze. Le voci sì.»"]))},
+  {x:7,y:5,w:2,h:1,name:'Divanetto', f:()=>say(rndOf(["Un divanetto sbiadito dal sole. Da qui si vede tutta la città: ogni finestra, una TV; ogni TV, una voce.","Qualcuno ha lasciato un libro: «Respirare per vivere (e per doppiare)». Pagina 42 piegata. Ovviamente."]))},
+  {x:4,y:2,w:1,h:1,name:'Vista', f:()=>say(G.day>=3?"La città al terzo giorno. Tra poche ore sapranno tutti il tuo nome... o lo dimenticheranno. Respira: il cielo non giudica.":"I tetti della città. Là sotto, in questo momento, qualcuno sta guardando qualcosa doppiato qui dentro. Brividi.")},
+ ],
+};
+
+function vending(){
+  const r=Math.random();
+  if(!G.gettone && r<.18){ G.gettone=true; okJ();
+    say(["Inserisci una moneta... rumore strano... è uscito un GETTONE D'ORO?!","Sul retro c'è inciso solo: «SYNC». Lo tieni. Ovvio che lo tieni."]); return; }
+  say(rndOf([
+    "Il distributore ronza minaccioso. Il caffè 23 è esaurito. Il 23 è SEMPRE esaurito.",
+    "Ha mangiato la moneta. Classico. Dal piano di sopra qualcuno grida «ANCHE A ME!»",
+    "C'è un adesivo: «Questo distributore è doppiato in 4 lingue. Il caffè resta cattivo in tutte.»",
+    "Prendi un caffè. È... un'esperienza. Da non ripetere.",
+  ]));
+}
+function bacheca(){
+  const lines=["«BACHECA TURNI — GIORNO "+G.day+"»"];
+  G.shifts.forEach((s,i)=>{
+    const st=s.score!==null?'✓ '+s.score:(G.shiftIdx===i?'→ PROSSIMO':'·');
+    lines.push((s.extra?'☎ ':'')+s.h+' — '+s.sala+' — '+s.prodotto+' — dir. '+DIRECTORS[s.dirKey].name+'   '+st);
+  });
+  if(G.errand)lines.push((G.errand.carrying?"⊙ CONSEGNA: porta "+G.errand.obj+" in "+SALA_NAME[G.errand.dirRoom]:"⊙ COMMISSIONE: recupera "+G.errand.obj+" ("+MAPS[G.errand.room].name+")"));
+  if(G.dayDone) lines.push("In fondo, scritto col gesso: «Giornata chiusa. Vai al PARCHEGGIO e torna a casa col tuo mezzo.»");
+  else lines.push(G.checkedIn?"In fondo: «Fare accettazione in reception prima dei turni» — fatto ✓":"In fondo, evidenziato: «FARE ACCETTAZIONE IN RECEPTION PRIMA DEI TURNI».");
+  say(lines);
+}
+
+/* ── MENSA ── */
+function cuocaTalk(){
+  if(G.lunch){
+    say(rndOf([
+      "Hai già mangiato! La voce è nutrita: ora falla lavorare.",
+      "Il bis si guadagna, voce nuova. Torna domani.",
+      "Regola della mensa: niente aglio prima dei turni. Me l'ha fatta mettere per iscritto un direttore. Indovina quale.",
+      "Il tiramisù si chiama 'Buona la prima' perché finisce SEMPRE alla prima mandata.",
+    ]),{name:CAST.cuoca}); return;
+  }
+  say(["Tu sei la voce nuova, eh? Le voci vuote non risuonano: oggi c'è la Pasta dell'Anello.","Un piatto?"],
+    {name:CAST.cuoca, choice:{opts:['Sì, grazie!','Magari dopo'], cb:(sel)=>{
+      if(sel===1){ say("Come vuoi. Ma la pasta finisce, eh. Come i turni buoni.",{name:CAST.cuoca}); return; }
+      G.lunch=true; G.buff=5; okJ();
+      say(["(Pasta dell'Anello: calda, giusta, perfetta. Lina ti guarda mangiare con orgoglio militare.)","Lina: «Ecco. ORA hai una voce. Sentirai che appoggio, al prossimo turno.»","(VOCE NUTRITA: +5 al prossimo punteggio di sala!)"]);
+    }}});
+}
+
+/* ── COMMISSIONI ── */
+const ERRANDS=[
+ {min:1,obj:'il metronomo del maestro Canto',room:'teatro',x:1,y:1,w:22,h:3,dirRoom:'salam',
+  ann:"Ah, e il maestro Canto è disperato: ha lasciato il METRONOMO in teatro, sul palco. Se passi di là...",
+  found:"(Eccolo, sul palco: il metronomo. Ticchetta anche da fermo. Inquietante. Lo prendi.)",
+  thanks:"IL METRONOMO! Era di mio nonno, dirigeva le bande di paese. Ti devo un favore... anzi no: ti devo del TEMPO. È più prezioso."},
+ {min:1,obj:'il copione del boss finale',room:'mensa',x:7,y:7,w:2,h:1,dirRoom:'sala3',
+  ann:"Max Tuono ha dimenticato il COPIONE del boss in mensa. Urlava così tanto al telefono che l'ho sentito senza telefono.",
+  found:"(Sul tavolo, tra due vassoi: un copione pieno di MAIUSCOLE e sugo. È sicuramente di Max. Lo prendi.)",
+  thanks:"IL COPIONE! E C'È ANCORA IL SUGO SOPRA! PERFETTO! IL SUGO MI RICORDA LA LAVA DEL LIVELLO TRE!"},
+ {min:1,obj:'il microfono panoramico',room:'magazzino',x:7,y:5,w:2,h:1,dirRoom:'sala1',
+  ann:"Briga cerca il MICROFONO PANORAMICO: dovrebbe essere in magazzino, in fondo al corridoio. Occhio alla polvere.",
+  found:"(Tra le casse: una valigetta con scritto PANORAMICO — MANEGGIARE COME UN NEONATO. La prendi con due mani.)",
+  thanks:"Il panoramico! Bene. Adesso la sala sente TUTTO. Anche gli stomaci. Soprattutto gli stomaci."},
+ {min:2,obj:'il termos di Sofia',room:'piano2',x:12,y:4,w:2,h:1,dirRoom:'sala2',
+  ann:"Sofia ha scordato il TERMOS al piano di sopra, sul tavolino. Dice che senza tisana il sussurro le esce 'ruvido'.",
+  found:"(Sul tavolino: un termos con scritto a mano 'shhh'. È tiepido. Lo prendi delicatamente, per coerenza.)",
+  thanks:"(sussurra) ...il mio termos... grazie... la tisana è ancora tiepida... come il tuo futuro qui dentro..."},
+ {min:2,obj:'il leggio personale di Cesare',room:'sala2',x:8,y:6,w:1,h:1,dirRoom:'sala1',
+  ann:"Valenti reclama il SUO leggio: qualcuno l'ha spostato in Sala 2. Non chiedere perché un leggio sia 'suo'. Fidati.",
+  found:"(Il leggio ha una targhetta d'ottone: C.V. — anno 1989. Capisci perché è 'suo'. Lo prendi con rispetto.)",
+  thanks:"Il mio leggio. Trentasette anni di battute appoggiate qui sopra. Tu non puoi capire... o forse, un giorno, sì."},
+ {min:3,obj:'le cuffie d\'oro di Greta',room:'terrazza',x:7,y:5,w:2,h:1,dirRoom:'sala3',
+  ann:"Greta del mix ha prestato le sue CUFFIE D'ORO a qualcuno in terrazza e non sono mai tornate. Recuperale, è quasi un giallo.",
+  found:"(Sul divanetto della terrazza: cuffie dorate, lucidate a specchio. Dentro c'è scritto 'G — non toccare'. Ops.)",
+  thanks:"LE CUFFIE DI GRETA?! Dalle a me, gliele porto su... o forse le provo prima. NO. Gliele porto. GRAZIE, RECLUTA!"},
+];
+function assignErrand(){
+  if(G.errand)return;
+  const pool=ERRANDS.filter(e=>G.day>=e.min&&!e.used);
+  if(!pool.length)return;
+  const e=rndOf(pool); e.used=true;
+  G.errand={...e,carrying:false};
+}
+/* ── FONICI: consiglio pre-turno ── */
+function fonicoTalk(room,name,lines){
+  const pend=G.shifts.find(s=>s.room===room&&s.score===null);
+  if(pend&&!G.tips[room]&&G.checkedIn){
+    say([rndOf(lines),"Senti... per il turno di «"+pend.prodotto+"»: ti do una dritta tecnica, da cabina. La vuoi?"],
+      {name,choice:{opts:['Sì, dimmi tutto','Faccio da solə'],cb:(sel)=>{
+        if(sel===1){say("Come vuoi. La cabina vede tutto, ricordalo.",{name});return;}
+        G.tips[room]=true; okJ(); unlockTerm('pop');
+        const tipTxt={sync:"Non guardare la parola: guarda DUE parole avanti. Il dito arriva da solo. (Tolleranza di sync aumentata!)",
+          emo:"Te le faccio mostrare più lente dalla regia: respira tra un colore e l'altro. (Sequenze più leggibili!)",
+          urlo:"Ti allargo la zona di un pelo sul mixer: tu pensa solo a tenere il fiato costante. (Zona più ampia!)",
+          ritmo:"Il trucco è ascoltare il click, non guardare la nota. Ti ammorbidisco il giudizio. (Finestra più larga!)",
+          attacco:"Non fissare la luce: ASCOLTA il respiro del direttore prima del via. Ti tengo il segnale acceso più a lungo. (Finestra più larga!)",
+          dizione:"Le vocali si appoggiano, non si sparano. Ti do un giro di lancetta in più. (Più tempo per vocale!)"};
+        say(["Allora, ascolta bene..."+'\u00A0',tipTxt[pend.mg]||tipTxt.sync,"(CONSIGLIO DEL FONICO attivo per il prossimo turno in questa sala.)"],{name});
+      }}});
+    return;
+  }
+  say(rndOf(lines),{name});
+}
+/* ── RECEPTION ── */
+function receptionTalk(){
+  if(!G.name){
+    say(["Oh! Tu devi essere la voce nuova! Benvenutə in Real Dubbing.","Allora, ti registro per l'accettazione... nome?"],
+      {name:CAST.reception, cb:()=>askName()});
+    return;
+  }
+  if(!G.checkedIn){ G.checkedIn=true; okJ(); unlockTerm('anello');
+    assignErrand();
+    const byDay={
+     1:["Perfetto, "+G.name+": accettazione fatta! ✓","I turni sono in bacheca, lì a sinistra. Primo anello alle 8:00 in SALA 1, dal corridoio a destra.","In bocca al lupo. E ricorda: qui dentro il lupo... ha sempre una gran voce."],
+     2:["Rieccoti, "+G.name+"! Giorno due. ✓ Accettazione fatta.","Oggi programma nuovo: c'è gente diversa nelle sale, controlla la bacheca.","Ah, e tieni il telefono a portata: se ieri sei andatə bene... qui le voci girano in fretta."],
+     3:["Giorno tre, "+G.name+". ✓ Fatta.","Lo sai, vero, che oggi si decide tutto? I direttori parlano di te da due giorni.","E alle 11 c'è il BRUSIO: tutto lo studio in sala insieme. Non si vede spesso. Non mancarci."]};
+    const pages=[...(byDay[G.day]||byDay[1])];
+    if(G.errand&&!G.errand.carrying)pages.push(G.errand.ann);
+    say(pages,{name:CAST.reception});
+    return;
+  }
+  if(G.dayDone){ say(rndOf([
+    "Giornata chiusa, "+G.name+"! Il tuo "+(G.vehicle==='auto'?'macchinino':'motorino')+" ti aspetta nel parcheggio: sali e vai a riposare la voce.",
+    "Hai finito per oggi! Vai al parcheggio e torna a casa. E magari, prima... la teca di sopra.",
+    "Ho sentito i direttori parlare di te al telefono. Buon segno. O pessimo. No no, buono!",
+  ]),{name:CAST.reception}); return; }
+  say(rndOf([
+    "I turni sono in bacheca. Il prossimo è alle "+(G.shifts[G.shiftIdx]?G.shifts[G.shiftIdx].h:'—')+"!",
+    "Se il distributore ti mangia la moneta, non sei la prima voce a cui succede.",
+    "Il segreto per piacere ai direttori? Puntualità. E non toccare i loro copioni.",
+    "La mensa è di sopra, oltre la sala relax. La pasta finisce presto, come i turni buoni.",
+    "Hai già visto la Sala Musica in fondo al corridoio? Il maestro Canto sente UN ottavo di stonatura da tre stanze.",
+    G.day>=2?"Quando squilla un telefono qui dentro, di solito è una buona notizia. RISPONDI sempre.":"Riscaldati in teatro prima dei turni: i direttori se ne accorgono, fidati.",
+    G.rep>=8?"Lo sai che parlano di te ANCHE in mensa? In mensa non si parla di nessuno. Solo di sugo.":
+    G.rep<0?"Testa alta, "+G.name+". Qui dentro sono cadute voci enormi. E si sono rialzate tutte.":
+    "Lina della mensa fa una Pasta dell'Anello che rimette in piedi qualsiasi voce.",
+  ]),{name:CAST.reception});
+}
+function askName(){
+  const box=document.getElementById('nameBox'),inp=document.getElementById('nameInput');
+  box.style.display='block'; inp.value=''; setTimeout(()=>inp.focus(),50);
+  const done=()=>{
+    const v=inp.value.trim().slice(0,12)||'Voce';
+    G.name=v; box.style.display='none';
+    say(["«"+v+"»... bel nome. Suona bene. E qui contano solo le cose che suonano bene!","Parla ancora con me per completare l'accettazione."],{name:CAST.reception});
+  };
+  document.getElementById('nameOk').onclick=done;
+  inp.onkeydown=e=>{ if(e.key==='Enter') done(); e.stopPropagation(); };
+}
+
+/* ── DIRETTORI IN SALA ── */
+function applyDirRoom(room,key){
+  const n=NPCS.find(n=>n.dirRoom===room); if(!n)return;
+  const p=DIRECTORS[key]; n.name=p.name; n.hair=p.hair; n.shirt=p.shirt; n.dirKey=key;
+}
+function roomBaseDir(room){
+  const s=G.shifts.find(s=>s.room===room&&!s.extra);
+  return s?s.dirKey:ROOM_DIR_DEFAULT[room];
+}
+function applyDirectors(){
+  for(const r of ['sala1','sala2','sala3','salam']) applyDirRoom(r,roomBaseDir(r));
+  const active=new Set(NPCS.filter(n=>n.dirRoom).map(n=>n.name));
+  NPCS.forEach(n=>{ if(!n.dirRoom) n.hidden=active.has(n.name); }); // i doppiatori "in giro" spariscono se oggi dirigono
+}
+function salaTalk(room){
+  const n=NPCS.find(n=>n.dirRoom===room), dname=n.name;
+  if(!G.checkedIn){ say("Tu chi sei? Prima l'accettazione in reception, poi la sala. Le regole sono regole.",{name:dname}); return; }
+  // consegna commissione
+  if(G.errand&&G.errand.carrying&&G.errand.dirRoom===room){
+    const e=G.errand; G.errand=null; G.rep++; okJ();
+    say([e.thanks||"Ah, ECCOLO! Sapevo di poter contare su di te.","(Hai consegnato: "+e.obj+". La voce buona gira: +1 reputazione!)"],{name:dname});
+    return;
+  }
+  let idx=-1;
+  for(let i=0;i<G.shifts.length;i++){ if(G.shifts[i].room===room&&G.shifts[i].score===null){idx=i;break;} }
+  if(idx<0){
+    const done=G.shifts.filter(s=>s.room===room&&s.score!==null);
+    if(done.length){
+      const sc=done[done.length-1].score;
+      say(sc>=70?rndOf(["Ancora qui? Vai, vai... e tieni il telefono acceso.","Bel lavoro, prima. Non rovinarlo gironzolando.","Ho già detto in giro che l'anello era buono. Non farmi smentire."]):
+          sc>=40?rndOf(["Il turno l'abbiamo chiuso. Lavoraci su, e si vedrà.","Mestiere a metà. La metà buona, almeno."]):
+          rndOf(["Il turno è andato. Domani è un altro anello.","Non parlarmene. Sto ancora riascoltando. Purtroppo."]),{name:dname});
+    } else say(rndOf(DIRECTORS[n.dirKey].idle),{name:dname});
+    return;
+  }
+  if(idx>G.shiftIdx){ say(rndOf(["Il tuo turno qui non è ancora arrivato. Controlla la bacheca e rispetta la scaletta.","Prima gli anelli degli altri, poi i tuoi. La scaletta è sacra."]),{name:dname}); return; }
+  const s=G.shifts[idx];
+  const late=G.clock>s.t+30, early=G.clock<s.t-10;
+  if(early){ say("Sei in anticipo. Mi piace, ma la sala non è pronta: torna alle "+s.h+".",{name:DIRECTORS[s.dirKey].name}); return; }
+  const intro=[];
+  if(late&&!s.latePen){ s.latePen=true; G.rep--; badJ();
+    G.toast={t:2.4,txt:'La voce gira tra i direttori... -1 ♦'};
+    intro.push("Più di MEZZ'ORA di ritardo. Qui dentro le voci girano in fretta, e adesso gira anche la tua: «non puntuale».");
+  } else if(G.clock>s.t+10){ intro.push("Sei in ritardo. In sala il tempo è denaro, e tu oggi mi costi caro."); }
+  say([...intro,...s.brief,"Allora... sei pronto a doppiare?"],
+    {name:DIRECTORS[s.dirKey].name, choice:{opts:['Sì','No'], cb:(sel)=>{
+      if(sel===1){ say("Qualunque cosa tu debba fare, falla veloce: abbiamo delle scadenze!",{name:DIRECTORS[s.dirKey].name}); badJ(); return; }
+      startMinigame(s);
+    }}});
+}
+/* ── DIZIONARIO DI SALA ── */
+const GLOSS={
+ anello:{t:'Anello',d:'La porzione di scena che si doppia in un turno. Si chiama così dai tempi della pellicola, chiusa ad anello per ripeterla.'},
+ pop:{t:'Pop',d:'Il colpo d\'aria della P sul microfono. Il nemico giurato di ogni fonico.'},
+ appoggio:{t:'Appoggio',d:'Il sostegno del diaframma alla voce. Si parla "appoggiati", mai di gola.'},
+ colonna:{t:'Colonna',d:'La traccia audio: colonna dialoghi, colonna effetti, colonna musica. Insieme fanno il film.'},
+ sync:{t:'Sync',d:'La sincronia tra voce e labiale. Il cuore del mestiere: o c\'è, o si sente.'},
+ brusio:{t:'Brusio',d:'Le voci di fondo delle scene di folla. Tutti in sala, nessun protagonista: si incide insieme.'},
+ levare:{t:'In levare',d:'Attaccare la battuta sul tempo debole, come in musica. Il direttore lo sente subito.'},
+ buona:{t:'Buona la prima',d:'L\'anello perfetto al primo colpo. Rarissimo. Quando succede, in sala si sorride tutti.'},
+ oversound:{t:'Oversound',d:'Voce fuori campo, senza labiale da rispettare: documentari, spot, trailer.'},
+ panoramico:{t:'Panoramico',d:'Il microfono che riprende tutta la sala, per il brusio e le scene corali.'},
+};
+
+/* ── SOCIAL / FAMA ── */
+const FAME_TITLES=[[0,'Sconosciutə'],[3,'Voce di passaggio'],[7,'Voce emergente'],[14,'Voce richiesta'],[24,'Voce del momento'],[36,'STELLA DEL LEGGIO']];
+function fameTitle(){let t=FAME_TITLES[0][1];for(const [m,n] of FAME_TITLES)if(G.fama>=m)t=n;return t;}
+function followers(){return 12+G.fama*G.fama*7+G.extrasDone*40;}
+const SOCIAL_USERS=['orecchio_assoluto','labiale_perfetto','sync_o_morte','vocina99','la_zia_del_doppiaggio','anello42','pop_sulla_p','moquette_lover','direttoreombra','fan_del_brusio','buona_la_terza','leggio_selvaggio'];
+function shufTake(arr,n){const a=[...arr];for(let i=a.length-1;i>0;i--){const j=(Math.random()*(i+1))|0;[a[i],a[j]]=[a[j],a[i]];}return a.slice(0,n);}
+function makeComments(score,prodotto){
+  const p=(prodotto||'').toLowerCase();
+  const tipo=p.includes('cartone')||p.includes('biscotti')?'cartone':p.includes('trailer')?'trailer':
+    p.includes('videogioco')||p.includes('boss')||p.includes('anime')?'gioco':p.includes('documentario')||p.includes('audioguida')?'doc':
+    p.includes('audiolibro')||p.includes('poesie')?'libro':p.includes('sigla')||p.includes('jingle')||p.includes('radio')?'sigla':
+    p.includes('brusio')?'brusio':p.includes('film')||p.includes('protagonista')?'film':'altro';
+  const HI={
+    gen:["MA CHE VOCE È?! ditemi il nome. SUBITO.","riascoltato sette volte, mandate aiuto","questa voce nuova è un attimo che esplode","segnatevi questo nome (che non so) (ditemelo)","brividi VERI, non quelli da social","il labiale. IL LABIALE. perfetto.","ho messo in pausa solo per commentare"],
+    cartone:["mia figlia lo riguarda solo per la voce nuova","il gatto viola non è mai stato così vivo","voglio il peluche E la voce","i miei nipoti ora parlano così. grazie? grazie."],
+    film:["la scena della pioggia = lacrime mie","in sala si sentiva il SILENZIO del pubblico, giuro","sembra la voce originale, anzi meglio","quel monologo me lo tatuerei"],
+    trailer:["ho i brividi e il film manco è uscito","venduto. due biglietti. SUBITO.","l'attacco sul taglio è da manuale"],
+    gioco:["l'urlo del comandante mi è entrato nelle ossa","ho alzato il volume, i vicini hanno bussato. ne valeva la pena","questo boss adesso fa DAVVERO paura"],
+    doc:["voce di velluto, mi sono rilassato in senso BUONO","le renne approvano","sei mesi di buio ma che luce di voce"],
+    libro:["mio figlio vuole SOLO questa voce per la nanna","il drago mi ha commosso, ok? ok.","vocali così pulite che ci si specchia"],
+    sigla:["non me la togli dalla testa da stamattina","già la canto sotto la doccia","mio padre la fischietta. MIO PADRE."],
+    brusio:["GIURO che in mezzo alla folla si sente una voce nuova","la scena dello stadio è VIVA","cinquanta voci? no: dodici. e non si direbbe MAI"],
+    altro:["riascoltabile all'infinito","la radio non sarà più la stessa"]};
+  const MID={
+    gen:["carina la voce nuova, c'è del potenziale","non male! qualche sbavatura ma si farà","promosso col 7. il mio prof era più severo","onesta. vorrei risentirla su un cattivo","mio nonno dice che ai suoi tempi... vabbè, ci siamo capiti","like di incoraggiamento"],
+    cartone:["la pallina blu meritava un filo più di colore","carino, ma il gatto viola resta il mio preferito"],
+    film:["nella scena clou mi aspettavo di più","buon mestiere, manca un pizzico di cuore"],
+    trailer:["mi ha quasi convinto. QUASI.","attacchi buoni, non perfetti"],
+    gioco:["l'urlo c'è, manca la rabbia","il drago era più convinto, però dai"],
+    doc:["un sussurro un filo teso","le renne hanno dormito. complimento? boh"],
+    libro:["dizione buona, ritmo migliorabile","qualche vocale un po' stretta"],
+    sigla:["due note fuori ma orecchiabile","la canticchio, ma sottovoce"],
+    brusio:["folla discreta, si poteva fare più caos","brusio onesto, da curva nord della domenica"],
+    altro:["si lascia ascoltare","servizio pubblico fatto con dignità"]};
+  const LO={
+    gen:["mmm chi ha doppiato questo? no perché... mmm","il mio gatto sincronizza meglio (scherzo) (ma anche no)","si sente che è nuovə... dai, succede","ho sentito di peggio. tipo ieri. sempre qui.","coraggio: peggio di così si può solo migliorare","unfollow? no dai. però quasi."],
+    cartone:["mia figlia ha cambiato canale. MIA FIGLIA.","la pallina blu è scappata anche dal doppiaggio"],
+    film:["la pioggia recitava meglio","ho riso nella scena del funerale. RISO."],
+    trailer:["non comprerei manco il popcorn","l'attacco è arrivato col treno dopo"],
+    gioco:["il drago meccanico sembrava più umano","game over, ma per la voce"],
+    doc:["le renne sono scappate","mi sono svegliato APPOSTA per spegnere"],
+    libro:["il drago si è addormentato prima dei bambini","vocali mangiate come biscotti"],
+    sigla:["stonata pure da scritta","trent'anni? speriamo trenta secondi"],
+    brusio:["si sente UNO che urla fuori tempo. indovinate chi","la folla più triste della serie B"],
+    altro:["passo e chiudo","il silenzio era meglio, e non è un modo di dire"]};
+  const T=score>=70?HI:score>=40?MID:LO;
+  const pool=[...T.gen,...(T[tipo]||T.altro)];
+  const n=score>=70?3:2;
+  const txts=shufTake(pool,n), users=shufTake(SOCIAL_USERS,n);
+  return txts.map((t,i)=>({u:users[i],txt:t}));
+}
+function pushFeed(s,score){
+  G.feed.unshift({day:G.day,h:s.h,prodotto:s.prodotto,sala:s.sala,score,
+    likes:Math.round((score*score)/40+Math.random()*30)+(s.extra?25:0),
+    comments:makeComments(score,s.prodotto),extra:!!s.extra,redo:!!s._wasRedo});
+  G.feedNew=true;
+}
+function unlockTerm(k){
+  if(GLOSS[k]&&!G.gloss.has(k)){G.gloss.add(k);tone(880,.08,'sine',.05);
+    G.toast={t:2.4,txt:'Dizionario: «'+GLOSS[k].t+'» sbloccato!'};}
+}
+function finishShift(s,score){
+  /* riascolto in sala mix: tieni il punteggio migliore */
+  if(s._redoOld!==undefined){
+    const old=s._redoOld; delete s._redoOld;
+    const fin=Math.max(old,score);
+    const od=old>=70?2:old>=40?1:-2, nd=fin>=70?2:fin>=40?1:-2;
+    G.rep+=nd-od; s.score=fin; s._wasRedo=true;
+    if(fin>=70)G.fans.add(s.dirKey);
+    if(fin>old){G.fama++;pushFeed(s,fin);}
+    G.shiftIdx=G.shifts.findIndex(x=>x.score===null);
+    if(G.shiftIdx<0){G.shiftIdx=G.shifts.length;G.dayDone=true;}
+    say(score>old?["Riascolta ORA... Senti? "+fin+"/100. L'anello nuovo entra in colonna: il vecchio non è mai esistito.","(Punteggio aggiornato! E in sala mix nessuno lo saprà mai.)"]:
+        ["Mmh. "+score+"/100... il vecchio anello era meglio: tengo quello. Succede, il riascolto non perdona.","(Il punteggio resta "+old+". Almeno ci hai provato: anche questo è mestiere.)"],
+      {name:'Greta',cb:()=>{score>old?okJ():badJ();}});
+    return;
+  }
+  let buffed=false;
+  if(G.buff>0&&score<100){ score=Math.min(100,score+G.buff); buffed=true; G.buff=0; }
+  s.score=score;
+  G.allScores.push(score);
+  if(s.extra)G.extrasDone++;
+  if(score>=100)unlockTerm('buona');
+  if(s.mg==='sync')unlockTerm('sync');
+  if(s.mg==='ritmo')unlockTerm('levare');
+  if(s.prodotto&&s.prodotto.startsWith('BRUSIO'))unlockTerm('brusio');
+  G.fama+=score>=70?(s.extra?3:2):score>=40?1:0;
+  pushFeed(s,score);
+  const prof=DIRECTORS[s.dirKey], tier=score>=70?prof.react.hi:score>=40?prof.react.mid:prof.react.lo;
+  let dRep=score>=70?2:score>=40?1:-2;
+  if(s.extra&&score>=70)dRep++;
+  G.rep+=dRep;
+  if(score>=70)G.fans.add(s.dirKey);
+  const pages=["Punteggio di sala: "+score+"/100."+(buffed?" (voce nutrita: +5!)":""),...tier];
+  if(G.allScores.length===1)pages.push("(Il tuo primo anello è in rete! Apri il TELEFONO col tasto P: su VoxPop il pubblico commenta già...)");
+  if(s.special&&score>=70&&!G.golden){
+    G.golden=true;
+    if(!OUTFITS.some(o=>o.nome==='Giacca d\'oro'))OUTFITS.push({nome:'Giacca d\'oro',shirt:'#d4a24e',pants:'#3a2a18'});
+    pages.push("(La direzione ha lasciato qualcosa per te in guardaroba: la GIACCA D'ORO. E si dice che la teca di sopra abbia una targhetta nuova...)");
+  }
+  if(s.extra) applyDirRoom(s.room,roomBaseDir(s.room)); // il direttore ospite riconsegna la sala
+  G.shiftIdx=G.shifts.findIndex(x=>x.score===null);
+  if(G.shiftIdx<0){
+    G.shiftIdx=G.shifts.length; G.dayDone=true;
+    pages.push("— FINE TURNI DI OGGI —");
+    pages.push("Per oggi è tutto: passa dalla reception se vuoi, poi vai al PARCHEGGIO e torna a casa col tuo mezzo.");
+  }
+  say(pages,{name:prof.name,cb:()=>{ if(score>=70) okJ(); else if(score<40) badJ(); }});
+}
+
+/* ── TELEFONO ── */
+function phoneUpdate(dt){
+  const ph=G.phone;
+  if(ph.busy||G.dayDone||G.extrasToday>=2||!G.checkedIn)return;
+  ph.cool-=dt;
+  if(ph.cool>0)return;
+  const fans=[...G.fans];
+  if(!fans.length){ ph.cool=18; return; }
+  if(Math.random()<.45){ ph.cool=12; return; }
+  ph.busy=true; ringT(); setTimeout(()=>{if(G.audio)ringT();},900);
+  const caller=rndOf(fans);
+  say(["☎ Il tuo telefono squilla!"],
+    {choice:{opts:['Rispondi','Ignora'],cb:(sel)=>{
+      if(sel===1){ ph.busy=false; ph.cool=45; G.toast={t:2,txt:'Chiamata ignorata...'}; return; }
+      answerPhone(caller);
+    }}});
+}
+function answerPhone(caller){
+  const prof=DIRECTORS[caller];
+  const base=rndOf(EXTRAS), room=DIR_HOME[caller];
+  const t=G.clock+8, h=fmtH(t);
+  say([prof.call,"Mi è saltata una voce all'ultimo: avrei un turno extra alle "+h+" — "+base.prodotto+", da me in "+SALA_NAME[room]+". Te la senti?"],
+    {name:prof.name, choice:{opts:['Accetto','Non posso'], cb:(sel)=>{
+      G.phone.busy=false;
+      if(sel===1){ G.phone.cool=45; say("Peccato. Sarà per la prossima... forse.",{name:prof.name}); return; }
+      const s={...base,extra:true,room,sala:SALA_NAME[room],dirKey:caller,h,t,score:null,special:false};
+      G.shifts.splice(Math.min(G.shiftIdx,G.shifts.length),0,s);
+      G.shiftIdx=G.shifts.findIndex(x=>x.score===null);
+      applyDirRoom(room,caller); // il chiamante ti aspetta nella sua sala
+      G.extrasToday++; G.phone.cool=75; okJ();
+      G.toast={t:2.4,txt:'☎ Turno extra in bacheca: '+h+' '+SALA_NAME[room]};
+    }}});
+}
+
+/* ── TELEFONO IN MANO (UI) ── */
+function openPhone(){ if(G.state!=='play'||G.dialog||G.menu)return; G.fp=false; G.phoneUI={tab:0,scroll:0,max:0}; G.feedNew=false; tone(740,.05,'sine',.05); }
+function phoneKey(k){
+  const p=G.phoneUI;
+  if(k==='Escape'||k==='p'){G.phoneUI=null;tone(520,.05);return;}
+  if(k==='ArrowLeft'||k==='ArrowRight'){p.tab=1-p.tab;p.scroll=0;blip();}
+  if(k==='ArrowDown')p.scroll=Math.min(p.max||0,p.scroll+1);
+  if(k==='ArrowUp')p.scroll=Math.max(0,p.scroll-1);
+}
+function rr(x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath();}
+function drawPhoneUI(){
+  ctx.fillStyle='rgba(6,5,10,.78)';ctx.fillRect(0,0,VW,VH+HUD);
+  const px=VW/2-105,py=14,pw=210,ph=VH+HUD-28;
+  // corpo telefono
+  ctx.fillStyle='#0b0b12';rr(px-6,py-6,pw+12,ph+12,18);ctx.fill();
+  ctx.strokeStyle='#2c2c3c';ctx.lineWidth=2;rr(px-6,py-6,pw+12,ph+12,18);ctx.stroke();ctx.lineWidth=1;
+  ctx.fillStyle='#12121e';rr(px,py,pw,ph,12);ctx.fill();
+  // notch + status bar
+  ctx.fillStyle='#000';rr(px+pw/2-26,py+3,52,8,4);ctx.fill();
+  ctx.fillStyle='#8a8aa0';ctx.font='7px monospace';
+  ctx.fillText(fmtH(G.clock),px+8,py+12);ctx.fillText('▮▮▮',px+pw-24,py+12);
+  // tabs
+  const tabs=['VOXPOP','PROFILO'];
+  tabs.forEach((t,i)=>{
+    ctx.fillStyle=G.phoneUI.tab===i?'#d4a24e':'#1c1c2c';
+    rr(px+10+i*98,py+20,92,16,8);ctx.fill();
+    ctx.fillStyle=G.phoneUI.tab===i?'#12121e':'#8a8aa0';ctx.font='bold 8px monospace';
+    ctx.fillText(t,px+10+i*98+46-t.length*2.4,py+31);
+  });
+  ctx.save();ctx.beginPath();ctx.rect(px+4,py+42,pw-8,ph-66);ctx.clip();
+  if(G.phoneUI.tab===0){ // FEED
+    if(!G.feed.length){
+      ctx.fillStyle='#5a5a72';ctx.font='8px monospace';
+      ctx.fillText('Ancora nessun doppiaggio',px+38,py+110);
+      ctx.fillText('pubblicato. Vai in sala!',px+42,py+124);
+    }
+    let y=py+52-G.phoneUI.scroll*22;
+    let totH=0; for(const f of G.feed)totH+=44+f.comments.length*13+8;
+    G.phoneUI.max=Math.max(0,Math.ceil((totH-(ph-78))/22));
+    for(const f of G.feed){
+      const cardH=44+f.comments.length*13;
+      if(y+cardH>py+40&&y<py+ph-20){
+        ctx.fillStyle='#1a1a2a';rr(px+8,y,pw-16,cardH,8);ctx.fill();
+        ctx.fillStyle='#d4a24e';ctx.font='bold 8px monospace';
+        ctx.fillText((f.extra?'☎ ':'')+(f.redo?'↻ ':'')+f.prodotto.slice(0,24),px+14,y+12);
+        ctx.fillStyle='#7a7a92';ctx.font='7px monospace';
+        ctx.fillText('G'+f.day+' · '+f.sala+' · '+f.h,px+14,y+22);
+        const st=Math.max(1,Math.round(f.score/20));
+        ctx.fillStyle=f.score>=70?'#8db873':f.score>=40?'#d4a24e':'#c46a6a';
+        ctx.fillText('★'.repeat(st)+'☆'.repeat(5-st)+' '+f.score,px+14,y+32);
+        ctx.fillStyle='#c46a9a';ctx.fillText('♥ '+f.likes,px+pw-48,y+32);
+        f.comments.forEach((c,i)=>{
+          ctx.fillStyle='#6a8ab0';ctx.fillText('@'+c.u,px+14,y+44+i*13);
+          ctx.fillStyle='#b8b8cc';ctx.fillText(c.txt.slice(0,30),px+18,y+52+i*13);
+        });
+      }
+      y+=cardH+8;
+    }
+  } else { // PROFILO
+    G.phoneUI.max=0;
+    ctx.fillStyle='#d4a24e';ctx.beginPath();ctx.arc(px+pw/2,py+74,20,0,7);ctx.fill();
+    ctx.save();ctx.translate(px+pw/2,py+86);ctx.scale(1.6,1.6);
+    drawPerson(0,0,2,0,{skin:'#e8b88a',hair:'#2a1c14',shirt:OUTFITS[G.outfit].shirt,pants:OUTFITS[G.outfit].pants});
+    ctx.restore();
+    ctx.fillStyle='#f3e8d2';ctx.font='bold 11px monospace';
+    const nm='@'+(G.name||'voce_nuova').toLowerCase();
+    ctx.fillText(nm,px+pw/2-nm.length*3.3,py+112);
+    ctx.fillStyle='#d4a24e';ctx.font='9px monospace';
+    const tt=fameTitle();ctx.fillText(tt,px+pw/2-tt.length*2.7,py+126);
+    ctx.fillStyle='#8a8aa0';ctx.font='8px monospace';
+    const fl=followers().toLocaleString('it-IT');
+    ctx.fillText(fl+' follower',px+pw/2-(fl.length+9)*2.4,py+142);
+    // barra fama
+    ctx.fillStyle='#1c1c2c';rr(px+24,py+156,pw-48,10,5);ctx.fill();
+    const next=FAME_TITLES.find(f=>f[0]>G.fama);
+    const prev=[...FAME_TITLES].reverse().find(f=>f[0]<=G.fama);
+    const frac=next?Math.min(1,(G.fama-prev[0])/(next[0]-prev[0])):1;
+    ctx.fillStyle='#d4a24e';rr(px+24,py+156,Math.max(8,(pw-48)*frac),10,5);ctx.fill();
+    ctx.fillStyle='#7a7a92';ctx.font='7px monospace';
+    ctx.fillText(next?('prossimo: '+next[1]):'titolo massimo!',px+24,py+178);
+    const stats=[['Fama',G.fama],['Reputazione',(G.rep>=0?'+':'')+G.rep],['Anelli incisi',G.allScores.length],['Turni extra',G.extrasDone],['Fan tra i direttori',G.fans.size]];
+    stats.forEach((s,i)=>{
+      ctx.fillStyle='#8a8aa0';ctx.font='8px monospace';ctx.fillText(s[0],px+20,py+198+i*15);
+      ctx.fillStyle='#f3e8d2';ctx.fillText(String(s[1]),px+pw-20-String(s[1]).length*4.8,py+198+i*15);
+    });
+  }
+  ctx.restore();
+  ctx.fillStyle='#5a5a72';ctx.font='7px monospace';
+  ctx.fillText('◀ ▶ schede · ▲ ▼ scorri · P chiudi',px+24,py+ph-8);
+}
+
+/* ═══════════ FINE GIORNATA / FINALI ═══════════ */
+function enterSummary(){
+  const done=G.shifts.filter(s=>s.score!==null);
+  const avg=done.length?Math.round(done.reduce((a,s)=>a+s.score,0)/done.length):0;
+  if(avg<40)G.badDays++;
+  const banned=G.badDays>=2||G.rep<=-5;
+  G.history.push({day:G.day,avg,rep:G.rep});
+  G.summary={banned,avg,t:0};
+  G.state='summary';
+  if(avg>=70)okJ(); else if(avg<40)badJ(); else tone(440,.15);
+}
+function drawSummary(){
+  const s=G.summary; s.t+=0.016;
+  ctx.fillStyle='#0c0a14';ctx.fillRect(0,0,VW,VH+HUD);
+  ctx.strokeStyle='rgba(212,162,78,.4)';ctx.strokeRect(24,18,VW-48,VH+HUD-36);
+  ctx.fillStyle='#d4a24e';ctx.font='bold 16px monospace';
+  ctx.fillText('— FINE GIORNATA '+G.day+' —',VW/2-104,48);
+  ctx.font='10px monospace';
+  let y=78;
+  for(const sh of G.shifts){
+    if(sh.score===null)continue;
+    ctx.fillStyle='#94816d';ctx.fillText(sh.h+'  '+sh.sala+(sh.extra?' ☎':''),44,y);
+    ctx.fillStyle='#cfc4ae';ctx.fillText(sh.titolo,170,y);
+    ctx.fillStyle=sh.score>=70?'#8db873':sh.score>=40?'#d4a24e':'#c46a6a';
+    ctx.fillText(sh.score+'/100',390,y);
+    y+=16;
+  }
+  y+=8;
+  ctx.fillStyle='#f3e8d2';ctx.font='bold 12px monospace';
+  ctx.fillText('MEDIA: '+s.avg+'/100',44,y);
+  ctx.fillStyle=G.rep>=0?'#8db873':'#c46a6a';
+  ctx.fillText('REPUTAZIONE: '+(G.rep>=0?'+':'')+G.rep,200,y);
+  y+=26;
+  ctx.font='10px monospace';ctx.fillStyle='#cfc4ae';
+  const msg= s.banned? "La segreteria ti guarda strana mentre esci..." :
+    s.avg>=70? "Nei corridoi si parla di te. In senso buono, stavolta." :
+    s.avg>=40? "Giornata onesta. Domani si può fare meglio." :
+    "Giornata storta. I direttori hanno la memoria lunga...";
+  ctx.fillText(msg,44,y);
+  if(s.t>1&&Math.sin(s.t*4)>0){
+    ctx.fillStyle='#d4a24e';ctx.font='bold 11px monospace';
+    ctx.fillText('premi SPAZIO',VW/2-38,VH+HUD-50);
+  }
+}
+function summaryNext(){
+  const s=G.summary; if(!s||s.t<1)return;
+  G.summary=null;
+  if(s.banned){ ending('bad'); return; }
+  if(G.day>=3){ ending(G.rep>=18?'good':G.rep>=9?'mid':'low'); return; }
+  nextDay();
+}
+function nextDay(){
+  G.day++; G.clock=450; G.clockAcc=0;
+  G.checkedIn=false; G.dayDone=false;
+  G.extrasToday=0; G.teatroDone=false; G.teatroBonus=false;
+  G.lunch=false; G.buff=0; G.eventsToday=0;
+  G.tips={}; G.redoUsed=false; G.errand=null;
+  G.phone.cool=20+Math.random()*14; G.phone.busy=false;
+  buildDay(G.day); applyDirectors();
+  G.room='parcheggio';
+  if(MINE){ P.x=MINE.x+38; P.y=MINE.y+30; } else { P.x=9*TS+40; P.y=7*TS+34; }
+  P.dir=0; G.state='play'; G.dialog=null; G.menu=null;
+  dayJ();
+  G.toast={t:2.6,txt:'— GIORNO '+G.day+' —'};
+  const pensieri={
+    2:["(Giorno due. Stessa insegna, gambe un po' meno tremanti.)","(Oggi in bacheca ci sono prodotti nuovi... e si vocifera di un direttore ospite.)","(Prima il check-in da Patrizia. Poi, chissà: magari squilla il telefono.)"],
+    3:["(Giorno tre. L'ultimo della settimana di prova.)","(Oggi si decide tutto: la Direzione ascolta, e alle 11 c'è il BRUSIO con tutto lo studio in sala.)","(Respira. Appoggio, non gola. Vai.)"]
+  };
+  say(pensieri[G.day]||["(Un altro giorno di voce.)"]);
+}
+function ending(type){
+  G.state='ending';
+  G.ending={type,t:0,conf:type==='good'?Array.from({length:60},()=>({x:Math.random()*VW,y:-Math.random()*300,v:30+Math.random()*60,c:rndOf(['#d4a24e','#c43330','#4a78c8','#8db873','#c46a9a'])})):null};
+  if(type==='bad'){ tromb(); }
+  else if(type==='good'){ applause(); setTimeout(()=>{if(G.audio)applause();},1200); okJ(); }
+  else tone(440,.2);
+}
+function drawEnding(){
+  const e=G.ending;
+  ctx.fillStyle='#0c0a14';ctx.fillRect(0,0,VW,VH+HUD);
+  if(e.type==='bad'){
+    ctx.fillStyle='#c43330';ctx.font='bold 22px monospace';
+    ctx.fillText('SEI STATO BANDITO',VW/2-122,110);
+    ctx.fillStyle='#cfc4ae';ctx.font='10px monospace';
+    const lines=["☎ «Pronto? Sì, sono la DIREZIONE di Real Dubbing.»",
+      "«Guardi... non è andata. Gli anelli sbagliati costano, e lei ne ha sbagliati troppi.»",
+      "«Le sale, per lei, sono chiuse. Non ci richiami: non risponderemo.»","",
+      "Il doppiaggio è un mestiere di precisione e di fiducia.","Stavolta non è bastato. Ma ogni leggenda ha un inizio storto...",
+      "","— GAME OVER —"];
+    lines.forEach((l,i)=>{ if(e.t>0.5+i*0.55){ctx.fillText(l,52,150+i*16);} });
+  } else {
+    const titles={good:'SCRITTURATO!',mid:'RICHIAMATO PER UN PROVINO',low:'«LE FAREMO SAPERE...»'};
+    const cols={good:'#d4a24e',mid:'#8db873',low:'#94816d'};
+    if(e.conf){ for(const c of e.conf){ c.y+=c.v*0.016; if(c.y>VH+HUD)c.y=-10;
+      ctx.fillStyle=c.c; ctx.fillRect(c.x,c.y,3,5); } }
+    ctx.fillStyle=cols[e.type];ctx.font='bold 20px monospace';
+    const ti=titles[e.type];ctx.fillText(ti,VW/2-ti.length*6,84);
+    ctx.fillStyle='#cfc4ae';ctx.font='10px monospace';
+    const story= e.type==='good'?
+      ["☎ «Pronto? Sono Maestrini. Riunione lampo della direzione: è deciso.","Da lunedì sei dei nostri. Contratto vero, sale vere, anelli veri.»","","Nella teca del piano due, accanto al Sync d'Oro 1987,","ora c'è una targhetta nuova. C'è scritto il TUO nome."]:
+      e.type==='mid'?
+      ["☎ «Qui Real Dubbing. I direttori hanno fatto il tuo nome... più volte.","Ti vogliamo rivedere: provino ufficiale, settimana prossima.»","","Non è ancora un contratto. Ma la porta è aperta,","e da dentro arriva odore di moquette e di futuro."]:
+      ["☎ «Grazie per la settimana di prova. Le faremo sapere.»","Il classico squillo che non arriva mai...","","Ma hai imparato il leggio, la banda, il respiro.","La voce ce l'hai: serve solo un'altra occasione."];
+    story.forEach((l,i)=>{ if(e.t>0.6+i*0.5)ctx.fillText(l,46,120+i*15); });
+    // titoli di coda
+    if(e.t>4){
+      const cy=VH+HUD-((e.t-4)*22);
+      ctx.fillStyle='rgba(12,10,20,.0)';
+      ctx.font='bold 11px monospace';ctx.fillStyle='#d4a24e';
+      const avgAll=G.allScores.length?Math.round(G.allScores.reduce((a,b)=>a+b,0)/G.allScores.length):0;
+      const cred=['~ SyncDub ~','uno studio: REAL DUBBING','',
+        'CON (in ordine di leggio):',CAST.reception,CAST.dir1,CAST.dir2,CAST.dir3,CAST.fonico,CAST.fonica2,CAST.fonico3,CAST.fonicoM,CAST.mixer,CAST.coach,CAST.trailer,CAST.sussurro,CAST.leggenda,CAST.canto,CAST.cuoca,CAST.terrazza,CAST.magazzino,'',
+        'E CON','★ '+(G.name||'TU')+' ★','nel ruolo della Nuova Voce','',
+        '— LA TUA SETTIMANA —',
+        'anelli chiusi: '+G.allScores.length,
+        'media di carriera: '+avgAll+'/100',
+        'turni extra al telefono: '+G.extrasDone,
+        'reputazione finale: '+(G.rep>=0?'+':'')+G.rep,
+        'fama: ✦'+G.fama+' — '+fameTitle(),
+        'follower su VoxPop: '+followers().toLocaleString('it-IT'),
+        'dizionario di sala: '+G.gloss.size+'/'+Object.keys(GLOSS).length+' termini',
+        G.gettone?'gettone d\'oro: TROVATO ●':'gettone d\'oro: mai trovato...',
+        G.flags.sync2?'il secondo Sync d\'Oro: scoperto':'',
+        G.golden?'GIACCA D\'ORO: indossata con onore':'',
+        '','grazie per aver giocato'];
+      cred.filter(l=>l!==undefined&&l!==false&&l!==null).forEach((l,i)=>{const yy=cy+i*18; if(yy>40&&yy<VH+HUD-10){ctx.fillStyle=String(l).startsWith('★')?'#d4a24e':'#cfc4ae';ctx.fillText(String(l),VW/2-String(l).length*3,yy);}});
+    }
+  }
+  if(e.t>3&&Math.sin(e.t*4)>0){
+    ctx.fillStyle='#94816d';ctx.font='10px monospace';
+    ctx.fillText('INVIO per ricominciare',VW/2-64,VH+HUD-16);
+  }
+}
+
+/* ── SALA MIX: il riascolto ── */
+function gretaTalk(){
+  unlockTerm('colonna');
+  const bad=G.shifts.filter(s=>s.score!==null&&s.score<70&&!s._wasRedo);
+  if(!G.redoUsed&&bad.length&&G.checkedIn){
+    const worst=bad.reduce((a,b)=>a.score<b.score?a:b);
+    say(["Io sono Greta. Sento tutto quello che si incide in questo edificio. TUTTO.","Per esempio ho sentito «"+worst.prodotto+"»: "+worst.score+"/100. Si può fare di meglio, e tu lo sai.","Regola della sala mix: UN anello al giorno si può rifare. Il vecchio sparisce dalla colonna come se non fosse mai esistito. Vuoi rifarlo ORA?"],
+      {name:CAST.mixer, choice:{opts:['Sì, lo rifaccio','No, tengo quello'],cb:(sel)=>{
+        if(sel===1){ say("Rispetto. Convivere coi propri anelli storti è una scuola anche quella.",{name:CAST.mixer}); return; }
+        G.redoUsed=true; worst._redoOld=worst.score; worst.score=null;
+        G.shiftIdx=G.shifts.findIndex(x=>x.score===null);
+        say(["Bene. Cuffie su, stessa scena, stessa fame. Il mixer è già in REC.","(Se il nuovo punteggio è migliore, sostituisce il vecchio. Altrimenti resta quello di prima: il riascolto non punisce.)"],
+          {name:CAST.mixer, cb:()=>startMinigame(worst)});
+      }}});
+    return;
+  }
+  say(rndOf([
+    "Qui si mixa: dialoghi, musica, effetti. Tre colonne, un film solo. Magia? No: mestiere.",
+    G.redoUsed?"L'anello rifatto è in colonna. Domani, se serve, se ne rifà un altro. UNO.":"Se un anello ti esce storto, vieni da me: uno al giorno si può rifare. Politica della casa.",
+    "Sai qual è il suono più difficile da mixare? Il silenzio. Sembra gratis. Non lo è mai.",
+    "Da qui sento anche il distributore del piano terra. Il caffè 23 cade SEMPRE male.",
+    ...(G.fama>=14?["Sai che VoxPop mette i tuoi anelli nei 'consigliati'? Lo dico da fonica: se lo meritano."]:[]),
+  ]),{name:CAST.mixer});
+}
+
+/* ── COACH TEATRO ── */
+function coachTalk(){
+  if(G.teatroDone){
+    say(rndOf([
+      "Ricorda il respiro, sempre. Il diaframma è il tuo direttore interiore.",
+      "Consiglio da palco: la pausa GIUSTA vale più di dieci battute perfette.",
+      "Torna quando vuoi: il palco non giudica. Io sì, ma con amore.",
+    ]),{name:CAST.coach}); return;
+  }
+  say(["Benvenutə nel teatro di Real Dubbing! Io scaldo le voci prima che vadano in sala.","Facciamo il riscaldamento del respiro: TIENI PREMUTO spazio per gonfiare il respiro, RILASCIA quando il cerchio combacia con l'anello dorato.","Quattro respiri. Pronti?"],
+    {name:CAST.coach, choice:{opts:['Sì','Dopo'], cb:(sel)=>{
+      if(sel===1){ say("Il palco aspetta. Il diaframma pure.",{name:CAST.coach}); return; }
+      startBreath();
+    }}});
+}
+
+/* ═══════════ MINIGIOCHI ═══════════ */
+function startMinigame(s){
+  if(s.mg==='sync') startSyncMG(s);
+  else if(s.mg==='emo') startEmoMG(s);
+  else if(s.mg==='ritmo') startRitmoMG(s);
+  else if(s.mg==='attacco') startAttaccoMG(s);
+  else if(s.mg==='dizione') startDizioneMG(s);
+  else startUrloMG(s);
+}
+/* 5 · ATTACCO: entra in battuta ESATTAMENTE al segnale del direttore */
+function startAttaccoMG(shift){
+  const cfg=shift.cfg||{}; const cues=cfg.cues||6;
+  const win=(cfg.win||.5)*(G.tips[shift.room]?1.35:1);
+  G.state='minigame';
+  G.mg={type:'attacco',shift,cues,win,idx:0,st:'wait',wt:1.1+Math.random()*1.6,wT:0,results:[],msg:'',msgT:0,endT:0,
+    next(){ this.idx++; this.st='wait'; this.wt=.9+Math.random()*1.9; },
+    update(dt){
+      if(this.msgT>0)this.msgT-=dt;
+      if(this.idx>=this.cues){ this.endT+=dt;
+        if(this.endT>.9){ const avg=Math.round(this.results.reduce((a,b)=>a+b,0)/this.cues);
+          endMinigame(()=>finishShift(this.shift,avg)); } return; }
+      if(this.st==='wait'){ this.wt-=dt; if(this.wt<=0){this.st='go';this.wT=0;tone(920,.09,'sine',.06);} }
+      else { this.wT+=dt; if(this.wT>this.win){ this.results.push(0); this.msg='Battuta persa!'; this.msgT=.8; tone(150,.12); this.next(); } }
+    },
+    key(k){
+      if(k!==' '||this.idx>=this.cues)return;
+      if(this.st==='wait'){ this.results.push(10); this.msg='Troppo presto! Il direttore sospira.'; this.msgT=.9; tone(200,.1); this.next(); return; }
+      const f=this.wT/this.win; const pts=f<.35?100:f<.7?70:40;
+      this.results.push(pts); this.msg=pts===100?'ATTACCO PERFETTO!':pts===70?'Buon attacco':'Un filo lungo'; this.msgT=.8;
+      tone(pts===100?940:pts===70?700:480,.07); this.next();
+    },
+    draw(){
+      mgFrame((SALA_NAME[this.shift.room]||'SALA')+' · «'+this.shift.titolo.toUpperCase()+'»','SPAZIO ESATTAMENTE al VIA! · mai in anticipo');
+      drawScreenScene(sceneForShift(this.shift)||'film',90,40,300,84);
+      const cx=VW/2, cy=176, go=this.st==='go';
+      ctx.fillStyle='#1a1420';rr(cx-78,cy-22,156,52,10);ctx.fill();
+      ctx.strokeStyle='#2a2438';rr(cx-78,cy-22,156,52,10);ctx.stroke();
+      if(go){ctx.fillStyle='rgba(58,219,106,.22)';ctx.beginPath();ctx.arc(cx-44,cy+4,19,0,7);ctx.fill();}
+      ctx.fillStyle=go?'#3adb6a':'#3a1c1c';ctx.beginPath();ctx.arc(cx-44,cy+4,12,0,7);ctx.fill();
+      ctx.fillStyle=go?'#eafff0':'#5a4a56';ctx.font='bold 15px monospace';
+      ctx.fillText(go?'VIA!':'...attesa...',cx-18,cy+9);
+      if(go){const fw=130*(1-this.wT/this.win);ctx.fillStyle='#d4a24e';ctx.fillRect(cx-65,cy+36,Math.max(0,fw),5);}
+      ctx.fillStyle='#94816d';ctx.font='10px monospace';
+      ctx.fillText('attacco '+Math.min(this.idx+1,this.cues)+'/'+this.cues,cx-32,cy+56);
+      if(this.msgT>0){ctx.fillStyle='#f3e8d2';ctx.font='bold 12px monospace';ctx.fillText(this.msg,cx-this.msg.length*3.5,cy+78);}
+    }
+  };
+}
+/* 6 · DIZIONE: le vocali cristalline (A E I O U) */
+function startDizioneMG(shift){
+  const cfg=shift.cfg||{}; const n=cfg.notes||12;
+  const win=(cfg.win||1.5)*(G.tips[shift.room]?1.3:1);
+  const V=['a','e','i','o','u'];
+  G.state='minigame';
+  G.mg={type:'dizione',shift,n,win,idx:0,cur:null,curT:0,results:[],hist:[],t:0,msg:'',msgT:0,endT:0,
+    update(dt){
+      this.t+=dt; if(this.msgT>0)this.msgT-=dt;
+      if(this.idx>=this.n&&!this.cur){ this.endT+=dt;
+        if(this.endT>.9){ const avg=Math.round(this.results.reduce((a,b)=>a+b,0)/this.n);
+          endMinigame(()=>finishShift(this.shift,avg)); } return; }
+      if(!this.cur){ if(this.t>1){ this.cur=V[(Math.random()*5)|0]; this.curT=this.win; this.idx++; } return; }
+      this.curT-=dt;
+      if(this.curT<=0){ this.results.push(0); this.hist.push({v:this.cur,p:0});
+        this.msg='Vocale mangiata!'; this.msgT=.7; tone(150,.1); this.cur=null; }
+    },
+    key(k){
+      if(!this.cur||!'aeiou'.includes(k))return;
+      let pts;
+      if(k===this.cur){ const f=this.curT/this.win; pts=f>.55?100:f>.25?70:40;
+        this.msg=pts===100?'CRISTALLINA!':pts===70?'Pulita':'Un po\u2019 impastata'; tone(480+pts*4,.06); }
+      else { pts=10; this.msg='Vocale sbagliata!'; tone(180,.1); }
+      this.results.push(pts); this.hist.push({v:this.cur,p:pts}); this.msgT=.7; this.cur=null;
+    },
+    draw(){
+      mgFrame((SALA_NAME[this.shift.room]||'SALA')+' · «'+this.shift.titolo.toUpperCase()+'»','premi la VOCALE mostrata (tasti A E I O U) prima che il cerchio si chiuda');
+      drawScreenScene(sceneForShift(this.shift)||'audiolibro',90,40,300,84);
+      const cx=VW/2, cy=186;
+      if(this.cur){
+        const f=Math.max(0,this.curT/this.win);
+        ctx.fillStyle='#1a1420';ctx.beginPath();ctx.arc(cx,cy,32,0,7);ctx.fill();
+        ctx.strokeStyle='#d4a24e';ctx.lineWidth=4;
+        ctx.beginPath();ctx.arc(cx,cy,32,-Math.PI/2,-Math.PI/2+Math.PI*2*f);ctx.stroke();ctx.lineWidth=1;
+        ctx.fillStyle='#f3e8d2';ctx.font='bold 32px monospace';
+        ctx.fillText(this.cur.toUpperCase(),cx-10,cy+11);
+      }else if(this.idx>=this.n){
+        ctx.fillStyle='#94816d';ctx.font='12px monospace';ctx.fillText('...si riascolta...',cx-54,cy+4);
+      }
+      ctx.fillStyle='#94816d';ctx.font='10px monospace';
+      ctx.fillText('vocale '+Math.min(this.idx,this.n)+'/'+this.n,cx-34,cy+52);
+      this.hist.slice(-12).forEach((h,i)=>{
+        ctx.fillStyle=h.p>=70?'#8db873':h.p>=40?'#d4a24e':'#c46a6a';
+        ctx.font='bold 11px monospace';ctx.fillText(h.v.toUpperCase(),cx-72+i*13,cy+70);
+      });
+      if(this.msgT>0){ctx.fillStyle='#f3e8d2';ctx.font='bold 12px monospace';ctx.fillText(this.msg,cx-this.msg.length*3.5,cy-46);}
+    }
+  };
+}
+/* 1 · SYNC: premi SPAZIO quando la parola è sulla linea */
+function startSyncMG(shift){
+  const words=shift.cfg.words.split(' ');
+  G.state='minigame';
+  G.mg={type:'sync',shift,words,t:-1.5,speed:shift.cfg.speed||64,gap:58,judged:words.map(()=>null),
+    flash:0,msg:'',msgT:0,
+    update(dt){
+      this.t+=dt; this.flash=Math.max(0,this.flash-dt*3); this.msgT=Math.max(0,this.msgT-dt);
+      const lastX=this.wordX(this.words.length-1);
+      if(lastX<60){ this.end(); }
+    },
+    wordX(i){ return 480 - (this.t*this.speed) + i*this.gap; },
+    key(k){
+      if(k!==' ') return;
+      let best=-1,bd=1e9;
+      this.words.forEach((w,i)=>{ if(this.judged[i]!==null)return;
+        const d=Math.abs(this.wordX(i)-110); if(d<bd){bd=d;best=i;} });
+      if(best<0||bd>40){ this.msg='A vuoto!'; this.msgT=.7; tone(180,.08); return; }
+      const tip=G.tips[this.shift.room]?1.3:1;
+      let pts=0,m='';
+      if(bd<7*tip){pts=100;m='PERFETTO!';tone(880,.07);}
+      else if(bd<15*tip){pts=70;m='Buono';tone(660,.06);}
+      else if(bd<26*tip){pts=40;m='Mmh...';tone(440,.06);}
+      else {pts=10;m='Fuori sync';tone(220,.08);}
+      this.judged[best]=pts; this.msg=m; this.msgT=.7; this.flash=1;
+    },
+    end(){
+      const vals=this.judged.map(v=>v===null?0:v);
+      const score=Math.round(vals.reduce((a,b)=>a+b,0)/vals.length);
+      endMinigame(()=>finishShift(this.shift,score));
+    },
+    draw(){
+      mgFrame(this.shift.sala+' · '+this.shift.titolo,this.shift.sub);
+      drawScreenScene(sceneForShift(this.shift)||'film',90,46,300,90);
+      ctx.fillStyle='#0c0608'; ctx.fillRect(0,168,480,70);
+      for(let x=8;x<480;x+=24){ctx.fillStyle='rgba(243,232,210,.13)';ctx.fillRect(x,172,8,5);ctx.fillRect(x,228,8,5);}
+      ctx.fillStyle=this.flash>0?'#ffdd88':'#c43330'; ctx.fillRect(108,176,3,50);
+      ctx.font='10px monospace';
+      this.words.forEach((w,i)=>{
+        const x=this.wordX(i); if(x<-40||x>500)return;
+        ctx.fillStyle=this.judged[i]===null?'#f3e8d2':(this.judged[i]>=70?'#8db873':'#94816d');
+        ctx.fillText(w,x-ctx.measureText(w).width/2,205);
+      });
+      if(this.msgT>0){ctx.fillStyle='#d4a24e';ctx.font='bold 12px monospace';ctx.fillText(this.msg,200,260);}
+      const doneN=this.judged.filter(v=>v!==null).length;
+      ctx.fillStyle='#94816d';ctx.font='10px monospace';ctx.fillText('parole: '+doneN+'/'+this.words.length,16,260);
+    }
+  };
+}
+/* 2 · EMOZIONI (cartone): simon con le frecce */
+function startEmoMG(shift){
+  const EMO=[{k:'ArrowUp',n:'GIOIA',c:'#e8c84a'},{k:'ArrowDown',n:'TRISTEZZA',c:'#4a78c8'},
+             {k:'ArrowRight',n:'RABBIA',c:'#c84a4a'},{k:'ArrowLeft',n:'PAURA',c:'#8a4ac8'}];
+  const ROUNDS=shift.cfg.rounds||3;
+  G.state='minigame';
+  G.mg={type:'emo',shift,EMO,ROUNDS,round:0,seq:[],inp:0,phase:'show',showI:0,showT:0,hits:0,tot:0,flash:-1,fT:0,
+    newRound(){ this.round++; this.seq=[]; const len=2+this.round;
+      for(let i=0;i<len;i++)this.seq.push(Math.floor(Math.random()*4));
+      this.inp=0;this.phase='show';this.showI=-1;this.showT=0; },
+    update(dt){
+      this.fT=Math.max(0,this.fT-dt*3);
+      if(this.phase==='show'){
+        this.showT-=dt;
+        if(this.showT<=0){ this.showI++;
+          if(this.showI>=this.seq.length){this.phase='input';return;}
+          this.showT=G.tips[this.shift.room]?.8:.62; this.flash=this.seq[this.showI]; this.fT=1;
+          tone(330+this.seq[this.showI]*110,.12,'sine',.06);
+        }
+      }
+    },
+    key(k){
+      if(this.phase!=='input')return;
+      const i=this.EMO.findIndex(e=>e.k===k); if(i<0)return;
+      this.flash=i;this.fT=1;this.tot++;
+      if(i===this.seq[this.inp]){ this.hits++; this.inp++; tone(330+i*110,.1,'sine',.06);
+        if(this.inp>=this.seq.length){
+          if(this.round>=this.ROUNDS){ this.end(); } else { this.phase='pause'; setTimeout(()=>this.newRound(),600); okJ(); }
+        }
+      } else { tone(150,.2);
+        const left=this.seq.length-this.inp; this.tot+=left-1;
+        if(this.round>=this.ROUNDS){ this.end(); } else { this.phase='pause'; setTimeout(()=>this.newRound(),700); }
+      }
+    },
+    end(){ const score=Math.round(100*this.hits/Math.max(1,this.tot)); endMinigame(()=>finishShift(this.shift,score)); },
+    draw(){
+      mgFrame(this.shift.sala+' · '+this.shift.titolo,this.shift.sub);
+      drawScreenScene(sceneForShift(this.shift)||'anim',90,40,300,84);
+      const pos=[[240,158],[240,238],[300,198],[180,198]]; // su giù dx sx
+      this.EMO.forEach((e,i)=>{
+        const [x,y]=pos[i], on=(this.flash===i&&this.fT>0);
+        ctx.fillStyle=on?'#fff':e.c;
+        ctx.fillRect(x-26,y-18,52,36);
+        ctx.strokeStyle='#0c0a10';ctx.lineWidth=2;ctx.strokeRect(x-26,y-18,52,36);
+        ctx.fillStyle=on?e.c:'#0c0a10'; ctx.font='bold 8px monospace';
+        ctx.fillText(e.n,x-ctx.measureText(e.n).width/2,y+3);
+      });
+      ctx.fillStyle='#f3e8d2';ctx.font='bold 11px monospace';
+      const ph=this.phase==='show'?'GUARDA...':this.phase==='input'?'RIPETI! ('+(this.inp)+'/'+this.seq.length+')':'...';
+      ctx.fillText('Round '+this.round+'/'+this.ROUNDS+' — '+ph,160,286);
+    }
+  };
+  G.mg.newRound();
+}
+/* 3 · URLO / SUSSURRO: tieni l'energia nella zona */
+function startUrloMG(shift){
+  const cfg=shift.cfg||{};
+  const quiet=!!cfg.quiet, time=cfg.time||10;
+  let zone=(cfg.zone||[.58,.85]).slice();
+  if(G.tips[shift.room]){ zone=[Math.max(0,zone[0]-.05),Math.min(1,zone[1]+.05)]; }
+  G.state='minigame';
+  G.mg={type:'urlo',shift,quiet,e:0,t:time,time,zone,inZone:0,shake:0,
+    update(dt){
+      this.t-=dt; this.e=Math.max(0,this.e-dt*(this.quiet?.22:.34));
+      if(this.e>=this.zone[0]&&this.e<=this.zone[1]){this.inZone+=dt; if(Math.random()<.3)tone((this.quiet?320:700)+Math.random()*200,.03,'sawtooth',this.quiet?.012:.02);}
+      this.shake=Math.max(0,this.shake-dt*6);
+      if(this.t<=0){ const score=Math.min(100,Math.round(100*this.inZone/(this.time*.65))); endMinigame(()=>finishShift(this.shift,score)); }
+    },
+    key(k){ if(k!==' ')return;
+      this.e=Math.min(1,this.e+(this.quiet?.05:.09)); this.shake=this.quiet?.3:1;
+      tone(120+this.e*(this.quiet?140:300),.05,'sawtooth',this.quiet?.02:.05); },
+    draw(){
+      const sx=(Math.random()-.5)*this.shake*4, sy=(Math.random()-.5)*this.shake*4;
+      ctx.save(); ctx.translate(sx,sy);
+      mgFrame((SALA_NAME[this.shift.room]||'SALA')+' · «'+this.shift.titolo.toUpperCase()+'»',
+        this.quiet?'TOCCHI LEGGERI di SPAZIO · resta nella ZONA SOFFIO':'PESTA SPAZIO · resta nella ZONA D\'ORO');
+      drawScreenScene(sceneForShift(this.shift)||'game',90,40,300,84);
+      // barra energia
+      const bx=110,by=150,bw=260,bh=30;
+      ctx.fillStyle='#1a1420';ctx.fillRect(bx,by,bw,bh);
+      ctx.fillStyle='rgba(212,162,78,.25)';ctx.fillRect(bx+bw*this.zone[0],by,bw*(this.zone[1]-this.zone[0]),bh);
+      ctx.strokeStyle='#d4a24e';ctx.strokeRect(bx+bw*this.zone[0],by,bw*(this.zone[1]-this.zone[0]),bh);
+      const g=ctx.createLinearGradient(bx,0,bx+bw,0);g.addColorStop(0,'#4a78c8');g.addColorStop(.6,'#d4a24e');g.addColorStop(1,'#c43330');
+      ctx.fillStyle=g;ctx.fillRect(bx,by+4,bw*this.e,bh-8);
+      ctx.strokeStyle='#0c0a10';ctx.strokeRect(bx,by,bw,bh);
+      ctx.fillStyle='#f3e8d2';ctx.font='bold 12px monospace';
+      ctx.fillText('TEMPO: '+Math.max(0,this.t).toFixed(1)+'s',bx,by+58);
+      ctx.fillStyle='#8db873';ctx.fillText('in zona: '+this.inZone.toFixed(1)+'s',bx+150,by+58);
+      ctx.restore();
+    }
+  };
+}
+/* 4 · RITMO (sala musica): frecce a tempo */
+function startRitmoMG(shift){
+  const cfg=shift.cfg||{}, N=cfg.notes||14, INT=cfg.interval||.6;
+  const LANES=[{k:'ArrowLeft',x:150,c:'#c46a9a',gl:'◀',f:392},{k:'ArrowDown',x:210,c:'#4a78c8',gl:'▼',f:440},{k:'ArrowUp',x:270,c:'#8db873',gl:'▲',f:523},{k:'ArrowRight',x:330,c:'#d4a24e',gl:'▶',f:587}];
+  const FALL=1.7, Y0=30, YHIT=250;
+  const notes=[]; for(let i=0;i<N;i++) notes.push({lane:(Math.random()*4)|0,t:1.2+i*INT,judged:null});
+  G.state='minigame';
+  G.mg={type:'ritmo',shift,notes,t:0,results:[],msg:'',msgT:0,combo:0,flash:[0,0,0,0],
+    update(dt){
+      this.t+=dt; this.msgT=Math.max(0,this.msgT-dt);
+      for(let i=0;i<4;i++) this.flash[i]=Math.max(0,this.flash[i]-dt*5);
+      for(const n of this.notes){
+        if(n.judged===null && this.noteY(n)>YHIT+34){ n.judged=0; this.results.push(0); this.combo=0; this.msg='MISS'; this.msgT=.6; badJ&&tone(160,.08,'square',.04); }
+      }
+      if(this.results.length>=this.notes.length){
+        const sc=Math.round(this.results.reduce((a,b)=>a+b,0)/this.notes.length);
+        endMinigame(()=>finishShift(this.shift,sc));
+      }
+    },
+    noteY(n){ return Y0+((this.t-n.t)/FALL+1)*(YHIT-Y0); },
+    key(k){
+      const li=LANES.findIndex(l=>l.k===k); if(li<0)return;
+      this.flash[li]=1;
+      let best=null,bd=1e9;
+      for(const n of this.notes){ if(n.judged!==null||n.lane!==li)continue;
+        const d=Math.abs(this.noteY(n)-YHIT); if(d<bd){bd=d;best=n;} }
+      if(!best||bd>34){ tone(140,.05,'square',.03); this.combo=0; return; }
+      const tip=G.tips[this.shift.room]?1.35:1;
+      const pts=bd<8*tip?100:bd<18*tip?70:40;
+      best.judged=pts; this.results.push(pts);
+      this.combo=pts>=70?this.combo+1:0;
+      this.msg=pts>=100?'PERFETTO!':pts>=70?'Bene!':'Quasi...'; this.msgT=.6;
+      tone(LANES[li].f*(pts>=100?2:1),.09,'triangle',.06);
+      if(this.combo>0&&this.combo%5===0) okJ();
+    },
+    draw(){
+      mgFrame((SALA_NAME[this.shift.room]||'SALA MUSICA')+' · «'+this.shift.titolo.toUpperCase()+'»','FRECCE a tempo · premi quando la nota tocca il cerchio');
+      drawScreenScene('music',16,40,110,200);
+      // corsie
+      for(let i=0;i<4;i++){const L=LANES[i];
+        ctx.strokeStyle='rgba(243,232,210,.12)';ctx.beginPath();ctx.moveTo(L.x,Y0);ctx.lineTo(L.x,YHIT+20);ctx.stroke();
+        ctx.strokeStyle=this.flash[i]>0?'#f3e8d2':L.c;ctx.lineWidth=this.flash[i]>0?3:2;
+        ctx.beginPath();ctx.arc(L.x,YHIT,14,0,7);ctx.stroke();ctx.lineWidth=1;
+        ctx.fillStyle=L.c;ctx.font='bold 12px monospace';ctx.fillText(L.gl,L.x-6,YHIT+42);
+      }
+      // note
+      for(const n of this.notes){ if(n.judged!==null)continue;
+        const y=this.noteY(n); if(y<Y0-10||y>YHIT+40)continue;
+        const L=LANES[n.lane];
+        ctx.fillStyle=L.c;ctx.beginPath();ctx.arc(L.x,y,10,0,7);ctx.fill();
+        ctx.strokeStyle='#0c0a10';ctx.stroke();
+        ctx.fillStyle='#0c0a10';ctx.font='bold 10px monospace';ctx.fillText(L.gl,L.x-5,y+4);
+      }
+      ctx.fillStyle='#f3e8d2';ctx.font='bold 11px monospace';
+      ctx.fillText('Note: '+this.results.length+'/'+this.notes.length,388,60);
+      if(this.combo>1){ctx.fillStyle='#d4a24e';ctx.fillText('combo x'+this.combo,388,80);}
+      if(this.msgT>0){ctx.fillStyle='#d4a24e';ctx.font='bold 14px monospace';ctx.fillText(this.msg,200,300);}
+    }
+  };
+}
+/* TEATRO · respiro */
+function startBreath(){
+  G.state='minigame';
+  G.mg={type:'breath',n:0,r:8,target:30+Math.random()*26,hold:false,results:[],msg:'',msgT:0,
+    update(dt){
+      this.msgT=Math.max(0,this.msgT-dt);
+      if(this.hold) this.r=Math.min(64,this.r+dt*26);
+      else this.r=Math.max(8,this.r-dt*40);
+    },
+    key(k,down){
+      if(k!==' ')return;
+      if(down&&!this.hold){this.hold=true;}
+      else if(!down&&this.hold){
+        this.hold=false;
+        const d=Math.abs(this.r-this.target);
+        const pts=d<3?100:d<7?70:d<14?40:10;
+        this.results.push(pts);
+        this.msg=pts>=100?'RESPIRO PERFETTO':pts>=70?'Bene!':pts>=40?'Quasi...':'Corto o lungo!';
+        this.msgT=1; tone(pts>=70?700:300,.1);
+        this.n++; this.r=8;
+        if(this.n>=4){ const sc=Math.round(this.results.reduce((a,b)=>a+b,0)/4);
+          endMinigame(()=>{ G.teatroDone=true; unlockTerm('appoggio');
+            let extra="";
+            if(sc>=70&&!G.teatroBonus){ G.teatroBonus=true; G.rep++; extra=" (Voce scaldata: i direttori lo sentiranno. +reputazione!)"; }
+            say(["Respirazione: "+sc+"/100. "+(sc>=70?"Diaframma da palcoscenico! Ora vai a far tremare le sale."+extra:sc>=40?"C'è ritmo. Respira così anche al leggio e andrà bene.":"Il respiro è corto, ma il palco è paziente. Riprova quando vuoi."),"Consiglio da portarti in sala: la voce nasce DALL'APPOGGIO, non dalla gola. Sempre."],{name:CAST.coach});});
+        } else this.target=30+Math.random()*26;
+      }
+    },
+    draw(){
+      mgFrame('TEATRO · «IL RESPIRO»','TIENI SPAZIO per gonfiare · RILASCIA sull\'anello d\'oro');
+      const cx=240,cy=180;
+      ctx.strokeStyle='#d4a24e';ctx.lineWidth=3;ctx.beginPath();ctx.arc(cx,cy,this.target,0,7);ctx.stroke();
+      ctx.fillStyle='rgba(120,160,220,.65)';ctx.beginPath();ctx.arc(cx,cy,this.r,0,7);ctx.fill();
+      ctx.strokeStyle='#f3e8d2';ctx.lineWidth=1;ctx.stroke();
+      ctx.fillStyle='#f3e8d2';ctx.font='bold 11px monospace';
+      ctx.fillText('Respiro '+(this.n+1)+'/4',208,278);
+      if(this.msgT>0){ctx.fillStyle='#d4a24e';ctx.fillText(this.msg,cx-ctx.measureText(this.msg).width/2,100);}
+    }
+  };
+}
+function mgFrame(title,sub){
+  ctx.fillStyle='#100a14';ctx.fillRect(0,0,480,336);
+  ctx.fillStyle='#d4a24e';ctx.font='bold 13px monospace';ctx.fillText(title,16,24);
+  ctx.fillStyle='#94816d';ctx.font='10px monospace';ctx.fillText(sub,16,310);
+  ctx.strokeStyle='rgba(212,162,78,.35)';ctx.strokeRect(6,6,468,324);
+}
+function endMinigame(cb){ G.mg=null; G.state='play'; cb&&cb(); }
+
+/* ── schermo cinema animato ── */
+let scrT=0;
+/* la scena sullo schermo segue il turno corrente della sala */
+function sceneForShift(s){
+  if(!s)return null;
+  const p=(s.prodotto||'').toLowerCase();
+  if(p.includes('trailer'))return 'trailer';
+  if(p.includes('documentario'))return 'artico';
+  if(p.includes('audiolibro'))return 'audiolibro';
+  if(p.includes('boss'))return 'boss';
+  if(p.includes('brusio'))return 'folla';
+  if(p.includes('protagonista')||p.includes('evento'))return 'protagonista';
+  if(p.includes('audioguida')||p.includes('museo'))return 'museo';
+  if(p.includes('cartone')||p.includes('anime')||p.includes('biscotti'))return 'anim';
+  if(p.includes('videogioco'))return 'game';
+  if(p.includes('jingle')||p.includes('sigla'))return 'music';
+  if(p.includes('film'))return 'film';
+  return {sync:'film',emo:'anim',urlo:'game',ritmo:'music',attacco:'trailer',dizione:'audiolibro'}[s.mg]||'film';
+}
+function sceneFor(room){
+  const pend=G.shifts.find(x=>x.room===room&&x.score===null);
+  const last=[...G.shifts].reverse().find(x=>x.room===room);
+  return sceneForShift(pend||last)||((MAPS[room]&&MAPS[room].screen)||'film');
+}
+function drawScreenScene(type,x,y,w,h){
+  ctx.fillStyle='#06060a';ctx.fillRect(x-4,y-4,w+8,h+8);
+  if(type==='film'){
+    ctx.fillStyle='#16202c';ctx.fillRect(x,y,w,h);
+    // pioggia
+    ctx.fillStyle='rgba(180,200,230,.5)';
+    for(let i=0;i<26;i++){const rx=x+((i*53+scrT*120)%w),ry=y+((i*37+scrT*180)%h);ctx.fillRect(rx,ry,1,5);}
+    // due figure
+    ctx.fillStyle='#0a0e14';ctx.fillRect(x+w*.3,y+h*.42,10,h*.58);ctx.fillRect(x+w*.62,y+h*.46,10,h*.54);
+    ctx.fillStyle='#2a3a4e';ctx.fillRect(x+w*.3,y+h*.34,10,8);ctx.fillRect(x+w*.62,y+h*.38,10,8);
+  }else if(type==='anim'){
+    ctx.fillStyle='#7ec8e0';ctx.fillRect(x,y,w,h);
+    ctx.fillStyle='#9ade7a';ctx.fillRect(x,y+h*.7,w,h*.3);
+    const bx=x+w*.5+Math.sin(scrT*3)*w*.32, by=y+h*.6-Math.abs(Math.sin(scrT*6))*h*.4;
+    ctx.fillStyle='#3a6ec8';ctx.beginPath();ctx.arc(bx,by,7,0,7);ctx.fill();
+    const gx=bx-26+Math.sin(scrT*3-1)*6;
+    ctx.fillStyle='#9a5ad0';ctx.fillRect(gx,y+h*.62,16,10);ctx.fillRect(gx+10,y+h*.56,8,8);
+  }else if(type==='game'){
+    ctx.fillStyle='#1a0e0e';ctx.fillRect(x,y,w,h);
+    ctx.fillStyle='#3a2618';ctx.fillRect(x+w*.4,y+h*.2,w*.2,h*.8);
+    if(Math.sin(scrT*7)>.3){const ex=x+Math.random()*w,ey=y+Math.random()*h*.6;
+      ctx.fillStyle='#e8a23a';ctx.beginPath();ctx.arc(ex,ey,4+Math.random()*7,0,7);ctx.fill();
+      ctx.fillStyle='#c43330';ctx.beginPath();ctx.arc(ex,ey,2+Math.random()*3,0,7);ctx.fill();}
+    ctx.fillStyle='#0e0a0a';
+    for(let i=0;i<5;i++)ctx.fillRect(x+10+i*((w-30)/5),y+h-16,8,16);
+  }else if(type==='music'){
+    ctx.fillStyle='#141022';ctx.fillRect(x,y,w,h);
+    // pentagramma
+    ctx.strokeStyle='rgba(243,232,210,.25)';
+    for(let i=0;i<5;i++){const ly=y+h*.25+i*h*.12;ctx.beginPath();ctx.moveTo(x,ly);ctx.lineTo(x+w,ly);ctx.stroke();}
+    // note che scorrono
+    for(let i=0;i<6;i++){
+      const nx=x+((i*61+w-scrT*40)%w), ny=y+h*.28+((i*29)%5)*h*.12;
+      ctx.fillStyle=i%3===0?'#d4a24e':'#c46a9a';
+      ctx.beginPath();ctx.ellipse(nx,ny,4,3,-.4,0,7);ctx.fill();
+      ctx.strokeStyle=ctx.fillStyle;ctx.beginPath();ctx.moveTo(nx+3,ny-1);ctx.lineTo(nx+3,ny-11);ctx.stroke();
+    }
+    // equalizzatore in basso
+    for(let i=0;i<8;i++){const bh2=4+Math.abs(Math.sin(scrT*5+i))*h*.16;
+      ctx.fillStyle='#4a78c8';ctx.fillRect(x+6+i*(w-12)/8,y+h-4-bh2,(w-12)/10,bh2);}
+  }else if(type==='trailer'){
+    const flash=Math.sin(scrT*1.4)%1;
+    ctx.fillStyle='#0a0a10';ctx.fillRect(x,y,w,h);
+    if(Math.sin(scrT*1.2)>0){
+      ctx.fillStyle='#f3e8d2';ctx.font='bold '+Math.round(h*.18)+'px monospace';
+      ctx.fillText('IN UN MONDO...',x+w*.16,y+h*.45);
+    }else{
+      ctx.fillStyle='#d4a24e';ctx.font='bold '+Math.round(h*.22)+'px monospace';
+      ctx.fillText("QUEST'ESTATE",x+w*.18,y+h*.55);
+      ctx.fillStyle='rgba(255,200,80,.12)';ctx.fillRect(x,y,w,h);
+    }
+    ctx.fillStyle='rgba(255,255,255,.05)';ctx.fillRect(x,y+h*.82,w,2);
+  }else if(type==='artico'){
+    ctx.fillStyle='#0a1426';ctx.fillRect(x,y,w,h);
+    // aurora
+    for(let i=0;i<3;i++){
+      ctx.fillStyle='rgba('+(80+i*30)+',220,'+(160+i*20)+',.10)';
+      ctx.beginPath();
+      for(let j=0;j<=10;j++){const ax=x+j*w/10, ay=y+h*.2+Math.sin(scrT*.8+j*.7+i)*h*.1+i*6;
+        j===0?ctx.moveTo(ax,ay):ctx.lineTo(ax,ay);}
+      ctx.lineTo(x+w,y);ctx.lineTo(x,y);ctx.closePath();ctx.fill();
+    }
+    ctx.fillStyle='#e8f0f8';ctx.fillRect(x,y+h*.78,w,h*.22); // neve
+    ctx.fillStyle='#fff';for(let i=0;i<10;i++)ctx.fillRect(x+((i*37)%w),y+((i*53+scrT*12)%h),1,1); // fiocchi
+    // renna sagoma
+    const rx=x+w*.62+Math.sin(scrT*.5)*w*.1;
+    ctx.fillStyle='#1a2030';ctx.fillRect(rx,y+h*.66,14,8);ctx.fillRect(rx+11,y+h*.58,4,9);
+    ctx.fillRect(rx+1,y+h*.74,2,5);ctx.fillRect(rx+10,y+h*.74,2,5);
+    ctx.strokeStyle='#1a2030';ctx.beginPath();ctx.moveTo(rx+13,y+h*.58);ctx.lineTo(rx+17,y+h*.50);ctx.stroke();
+  }else if(type==='audiolibro'){
+    ctx.fillStyle='#241a30';ctx.fillRect(x,y,w,h);
+    // libro aperto
+    ctx.fillStyle='#f3e8d2';ctx.beginPath();
+    ctx.moveTo(x+w*.5,y+h*.42);ctx.lineTo(x+w*.24,y+h*.34);ctx.lineTo(x+w*.24,y+h*.82);ctx.lineTo(x+w*.5,y+h*.9);
+    ctx.lineTo(x+w*.76,y+h*.82);ctx.lineTo(x+w*.76,y+h*.34);ctx.closePath();ctx.fill();
+    ctx.strokeStyle='#9a8a72';for(let i=0;i<3;i++){ctx.beginPath();ctx.moveTo(x+w*.29,y+h*(.46+i*.1));ctx.lineTo(x+w*.46,y+h*(.50+i*.1));ctx.stroke();
+      ctx.beginPath();ctx.moveTo(x+w*.54,y+h*(.50+i*.1));ctx.lineTo(x+w*.71,y+h*(.46+i*.1));ctx.stroke();}
+    // draghetto che dorme sopra
+    const dx2=x+w*.5,dy2=y+h*.26+Math.sin(scrT*1.6)*2;
+    ctx.fillStyle='#6ab87a';ctx.beginPath();ctx.ellipse(dx2,dy2,14,8,0,0,7);ctx.fill();
+    ctx.beginPath();ctx.arc(dx2+13,dy2-4,6,0,7);ctx.fill();
+    ctx.fillStyle='#8ad49a';ctx.fillRect(dx2-5,dy2-10,4,5);ctx.fillRect(dx2+2,dy2-11,4,6);
+    if(Math.sin(scrT*1.6)>0){ctx.fillStyle='#cfc4ae';ctx.font='bold 9px monospace';ctx.fillText('z z z',dx2+18,dy2-8);}
+  }else if(type==='boss'){
+    ctx.fillStyle='#160a0a';ctx.fillRect(x,y,w,h);
+    ctx.fillStyle='#e8622a';ctx.fillRect(x,y+h*.84,w,h*.16); // lava
+    ctx.fillStyle='#ffb24a';for(let i=0;i<6;i++){const lx=x+((i*67+scrT*26)%w);ctx.fillRect(lx,y+h*.84,8,2);}
+    // drago meccanico
+    const bx2=x+w*.6, by2=y+h*.30+Math.sin(scrT*2)*4;
+    ctx.fillStyle='#3a3a46';ctx.fillRect(bx2-20,by2,52,22); // corpo
+    ctx.fillRect(bx2+28,by2-12,20,14); // testa
+    ctx.fillStyle=Math.sin(scrT*6)>0?'#ff4030':'#8a2018';ctx.fillRect(bx2+42,by2-8,4,4); // occhio
+    ctx.fillStyle='#2a2a34';for(let i=0;i<4;i++)ctx.fillRect(bx2-18+i*13,by2+22,6,8); // zampe
+    ctx.fillStyle='#4a4a58';ctx.beginPath();ctx.moveTo(bx2-20,by2+4);ctx.lineTo(bx2-44,by2-8);ctx.lineTo(bx2-20,by2+12);ctx.closePath();ctx.fill(); // coda
+    if(Math.sin(scrT*3.5)>.55){ctx.fillStyle='rgba(255,160,60,.8)';ctx.beginPath();
+      ctx.moveTo(bx2+48,by2-4);ctx.lineTo(bx2+48+26,by2-12);ctx.lineTo(bx2+48+26,by2+6);ctx.closePath();ctx.fill();} // fiammata
+    // eroe piccolo
+    ctx.fillStyle='#2a4a7a';ctx.fillRect(x+w*.14,y+h*.68,8,12);ctx.fillStyle='#e8b88a';ctx.fillRect(x+w*.14+1,y+h*.62,6,6);
+  }else if(type==='folla'){
+    ctx.fillStyle='#0e1418';ctx.fillRect(x,y,w,h);
+    ctx.fillStyle='#2a6a3a';ctx.fillRect(x+w*.2,y+h*.62,w*.6,h*.3); // campo
+    ctx.strokeStyle='rgba(255,255,255,.4)';ctx.strokeRect(x+w*.2,y+h*.62,w*.6,h*.3);
+    // gradinate: puntini che ondeggiano (la ola!)
+    for(let r2=0;r2<4;r2++)for(let i2=0;i2<18;i2++){
+      const fx=x+w*.08+i2*(w*.84/18), fy=y+h*.12+r2*h*.11+Math.max(0,Math.sin(scrT*3-i2*.4))*-3;
+      ctx.fillStyle=['#d4a24e','#c46a6a','#6a8ab0','#8db873'][(i2+r2)%4];
+      ctx.fillRect(fx,fy,3,3);
+    }
+    if(Math.sin(scrT*2)>0){ctx.fillStyle='rgba(255,255,255,.6)';ctx.font='bold 8px monospace';ctx.fillText('OOOOH!',x+w*.42,y+h*.56);}
+  }else if(type==='protagonista'){
+    // primissimo piano: il monologo
+    ctx.fillStyle='#10141c';ctx.fillRect(x,y,w,h);
+    const cx2=x+w*.5;
+    ctx.fillStyle='#e8b88a';ctx.beginPath();ctx.ellipse(cx2,y+h*.52,w*.13,h*.4,0,0,7);ctx.fill(); // volto
+    ctx.fillStyle='#2a1c14';ctx.beginPath();ctx.ellipse(cx2,y+h*.26,w*.135,h*.18,0,0,7);ctx.fill(); // capelli
+    ctx.fillStyle='#1a1a22';ctx.fillRect(cx2-w*.085,y+h*.44,w*.05,h*.05);ctx.fillRect(cx2+w*.035,y+h*.44,w*.05,h*.05); // occhi
+    const mo=2+Math.abs(Math.sin(scrT*7))*5;
+    ctx.fillStyle='#7a3a3a';ctx.fillRect(cx2-w*.035,y+h*.7,w*.07,mo); // bocca che parla
+    ctx.fillStyle='rgba(255,230,180,.06)';ctx.beginPath();ctx.ellipse(cx2-w*.06,y+h*.4,w*.1,h*.3,-.4,0,7);ctx.fill(); // luce
+    ctx.fillStyle='rgba(0,0,0,.5)';ctx.fillRect(x,y,w,h*.08);ctx.fillRect(x,y+h*.92,w,h*.08); // bande cinema
+  }else if(type==='museo'){
+    ctx.fillStyle='#2a2420';ctx.fillRect(x,y,w,h);
+    for(let i=0;i<3;i++){const qx=x+w*.12+i*w*.3;
+      ctx.fillStyle='#d4a24e';ctx.fillRect(qx-2,y+h*.2-2,w*.2+4,h*.42+4);
+      ctx.fillStyle=['#3a6ea5','#c46a6a','#8db873'][i];ctx.fillRect(qx,y+h*.2,w*.2,h*.42);
+      ctx.fillStyle='rgba(255,255,255,.25)';ctx.beginPath();ctx.arc(qx+w*.06,y+h*.32,5,0,7);ctx.fill();}
+    ctx.fillStyle='#1a1614';ctx.fillRect(x+w*.44,y+h*.72,w*.12,h*.28); // visitatore
+    ctx.fillStyle='#e8b88a';ctx.beginPath();ctx.arc(x+w*.5,y+h*.7,5,0,7);ctx.fill();
+  }else if(type==='mixer'){
+    ctx.fillStyle='#0c1016';ctx.fillRect(x,y,w,h);
+    // forma d'onda
+    ctx.strokeStyle='#4a78c8';ctx.beginPath();
+    for(let i=0;i<=40;i++){const wx=x+i*w/40, wy=y+h*.5+Math.sin(i*.7+scrT*4)*h*.3*Math.abs(Math.sin(i*.23+scrT));
+      i===0?ctx.moveTo(wx,wy):ctx.lineTo(wx,wy);}
+    ctx.stroke();
+    ctx.strokeStyle='rgba(212,162,78,.6)';ctx.beginPath();const ph2=x+((scrT*30)%w);ctx.moveTo(ph2,y);ctx.lineTo(ph2,y+h);ctx.stroke();
+    ctx.fillStyle='#8a8aa0';ctx.font='7px monospace';ctx.fillText('DIALOGHI · MUSICA · EFFETTI',x+6,y+10);
+  }else{
+    // monoscopio: barre colore
+    const cols=['#c0c0c0','#d4d44a','#4ad4d4','#4ac44a','#d44ad4','#d44a4a','#4a4ad4'];
+    cols.forEach((c2,i)=>{ctx.fillStyle=c2;ctx.fillRect(x+i*w/7,y,w/7+1,h*.8);});
+    ctx.fillStyle='#0a0a0a';ctx.fillRect(x,y+h*.8,w,h*.2);
+    ctx.fillStyle='#f3e8d2';ctx.font='7px monospace';ctx.fillText('REAL DUBBING — SEGNALE DI PROVA',x+w*.2,y+h*.92);
+  }
+}
+
+/* ═══════════ SPRITE ═══════════ */
+function drawPerson(x,y,dir,frame,o){ // x,y = piedi centro
+  const X=Math.round(x-6),Y=Math.round(y-16);
+  // ombra morbida a due passate
+  ctx.fillStyle='rgba(0,0,0,.18)';ctx.beginPath();ctx.ellipse(x,y+1,7.5,3,0,0,7);ctx.fill();
+  ctx.fillStyle='rgba(0,0,0,.26)';ctx.beginPath();ctx.ellipse(x,y+1,5,2,0,0,7);ctx.fill();
+  const sh=o.shirt,pa=o.pants,sk=o.skin||'#e8b88a',ha=o.hair||'#3a2a20';
+  const bob=frame%2===1?1:0;
+  // contorno (silhouette dietro)
+  ctx.fillStyle='rgba(10,8,14,.55)';
+  ctx.fillRect(X,Y-3-bob,12,8);ctx.fillRect(X-1,Y+4-bob,14,9);ctx.fillRect(X+1,Y+10,10,7);
+  // gambe
+  ctx.fillStyle=pa;
+  if(frame%2===0){ctx.fillRect(X+2,Y+11,3,5);ctx.fillRect(X+7,Y+11,3,5);}
+  else{ctx.fillRect(X+2,Y+11,3,4);ctx.fillRect(X+7,Y+12,3,4);}
+  ctx.fillStyle='rgba(0,0,0,.22)';ctx.fillRect(X+8,Y+11,2,frame%2===0?5:4); // gamba dx in ombra
+  // corpo
+  ctx.fillStyle=sh;ctx.fillRect(X+1,Y+5-bob,10,7);
+  ctx.fillStyle='rgba(255,245,225,.16)';ctx.fillRect(X+1,Y+5-bob,4,7);   // luce da sinistra
+  ctx.fillStyle='rgba(0,0,0,.18)';ctx.fillRect(X+8,Y+5-bob,3,7);         // ombra a destra
+  // braccia
+  ctx.fillStyle=sh;ctx.fillRect(X,Y+6-bob,2,5);ctx.fillRect(X+10,Y+6-bob,2,5);
+  ctx.fillStyle='rgba(0,0,0,.2)';ctx.fillRect(X+10,Y+6-bob,2,5);
+  // testa arrotondata
+  ctx.fillStyle=sk;ctx.fillRect(X+2,Y-bob,8,6);
+  ctx.fillRect(X+3,Y-1-bob,6,8);
+  ctx.fillStyle='rgba(0,0,0,.12)';ctx.fillRect(X+8,Y-bob,2,6); // guancia in ombra
+  // capelli con riflesso
+  ctx.fillStyle=ha;ctx.fillRect(X+2,Y-2-bob,8,3);
+  if(dir===0){ctx.fillRect(X+2,Y-1-bob,8,5);}
+  else{
+    if(dir===3)ctx.fillRect(X+2,Y-1-bob,3,4);
+    if(dir===1)ctx.fillRect(X+7,Y-1-bob,3,4);
+    ctx.fillStyle='rgba(255,255,255,.18)';ctx.fillRect(X+3,Y-2-bob,3,1);
+    // occhi
+    ctx.fillStyle='#1a1a22';
+    if(dir===2){ctx.fillRect(X+3,Y+2-bob,2,2);ctx.fillRect(X+7,Y+2-bob,2,2);}
+    if(dir===1){ctx.fillRect(X+7,Y+2-bob,2,2);}
+    if(dir===3){ctx.fillRect(X+3,Y+2-bob,2,2);}
+  }
+}
+function drawCar(x,y,color){ // ~44x22, orizzontale verso su (parcheggiata)
+  ctx.fillStyle='rgba(0,0,0,.3)';ctx.beginPath();ctx.ellipse(x+16,y+26,17,5,0,0,7);ctx.fill();
+  ctx.fillStyle=color;ctx.fillRect(x,y+6,32,18);
+  ctx.fillStyle='#0e0e14';ctx.fillRect(x+4,y,24,10);
+  ctx.fillStyle='#9ad0e8';ctx.fillRect(x+6,y+2,20,6);
+  ctx.fillStyle='#14141a';ctx.fillRect(x-2,y+8,4,7);ctx.fillRect(x+30,y+8,4,7);ctx.fillRect(x-2,y+18,4,7);ctx.fillRect(x+30,y+18,4,7);
+  ctx.fillStyle='#ffe9a8';ctx.fillRect(x+4,y+22,5,3);ctx.fillRect(x+23,y+22,5,3);
+}
+function drawMoto(x,y,color){
+  ctx.fillStyle='rgba(0,0,0,.3)';ctx.beginPath();ctx.ellipse(x+10,y+20,11,4,0,0,7);ctx.fill();
+  ctx.fillStyle='#14141a';ctx.beginPath();ctx.arc(x+10,y+4,4,0,7);ctx.fill();ctx.beginPath();ctx.arc(x+10,y+17,4,0,7);ctx.fill();
+  ctx.fillStyle=color;ctx.fillRect(x+7,y+6,6,10);
+  ctx.fillStyle='#aaa';ctx.fillRect(x+4,y+3,12,2);
+}
+
+/* tiles — pass 2.5D: estrusione, luce dall'alto-sinistra, AO a contatto */
+const FLOORS='gaslrz.,t';
+function aoPass(c,tx,ty,m){ // occlusione ambientale + zoccolo: i muri "scendono" sul pavimento
+  if(!FLOORS.includes(c))return;
+  const x=tx*TS,y=ty*TS,w=(t)=>'#WE'.includes(t);
+  if(w(tileAt(m,tx,ty-1))){
+    ctx.fillStyle=m.outdoor?'#8a6048':'#46283c';ctx.fillRect(x,y,TS,3);   // continuazione parete
+    ctx.fillStyle=m.outdoor?'#7e5644':'#3a2232';ctx.fillRect(x,y+3,TS,2); // bordo basso
+    ctx.fillStyle='rgba(0,0,0,.30)';ctx.fillRect(x,y+5,TS,3);             // ombra di contatto
+    ctx.fillStyle='rgba(0,0,0,.13)';ctx.fillRect(x,y+8,TS,3);
+  }
+  if(w(tileAt(m,tx-1,ty))){ ctx.fillStyle='rgba(0,0,0,.16)';ctx.fillRect(x,y,3,TS); }
+  if(w(tileAt(m,tx+1,ty))){ ctx.fillStyle='rgba(0,0,0,.16)';ctx.fillRect(x+TS-3,y,3,TS); }
+}
+function drawTileBase(c,tx,ty,m){
+  const x=tx*TS,y=ty*TS;
+  switch(c){
+    case 'g': ctx.fillStyle='#3f7a3f';ctx.fillRect(x,y,TS,TS);
+      ctx.fillStyle='rgba(255,255,220,.05)';ctx.fillRect(x,y,TS,5);
+      ctx.fillStyle='#458545';
+      if((tx*7+ty*13)%5===0)ctx.fillRect(x+4,y+6,2,2); if((tx*3+ty*11)%7===0)ctx.fillRect(x+10,y+11,2,2);
+      ctx.fillStyle='#356a35';if((tx*11+ty*5)%6===0)ctx.fillRect(x+12,y+4,2,2); break;
+    case 'a': ctx.fillStyle='#54545c';ctx.fillRect(x,y,TS,TS);
+      ctx.fillStyle='rgba(255,255,255,.03)';ctx.fillRect(x,y,TS,6);
+      if((tx*5+ty*3)%9===0){ctx.fillStyle='#4c4c54';ctx.fillRect(x+5,y+8,3,2);} break;
+    case 'l': drawTileBase('a',tx,ty,m);ctx.fillStyle='#d8d8c8';ctx.fillRect(x+6,y,4,TS); break;
+    case 's': ctx.fillStyle='#9a9486';ctx.fillRect(x,y,TS,TS);
+      ctx.fillStyle='rgba(255,255,255,.06)';ctx.fillRect(x+1,y+1,TS-2,3);
+      ctx.fillStyle='rgba(0,0,0,.10)';ctx.fillRect(x,y+TS-2,TS,2);
+      ctx.strokeStyle='#8a8476';ctx.strokeRect(x+.5,y+.5,TS-1,TS-1); break;
+    case 'r': ctx.fillStyle='#3c3c44';ctx.fillRect(x,y,TS,TS);
+      ctx.fillStyle='rgba(255,255,255,.025)';ctx.fillRect(x,y,TS,5); break;
+    case 'z': drawTileBase('r',tx,ty,m);ctx.fillStyle='#d8d8c8';ctx.fillRect(x+2,y+6,12,4); break;
+    case '.': { // parquet con doghe
+      ctx.fillStyle='#8a6a48';ctx.fillRect(x,y,TS,TS);
+      ctx.fillStyle='rgba(255,240,200,.06)';ctx.fillRect(x,y,TS,4);
+      ctx.fillStyle='#7e6042';ctx.fillRect(x,y+((ty%2)?8:0),TS,1);
+      ctx.fillStyle='#80603e';ctx.fillRect(x+((tx%2)?11:3),y+((ty%2)?8:0),1,8);
+      if((tx*13+ty*7)%11===0){ctx.fillStyle='#76583a';ctx.fillRect(x+9,y+4,2,1);} break;}
+    case ',': { // moquette con fibra
+      ctx.fillStyle=(tx+ty)%2===0?'#73232c':'#7e2730';ctx.fillRect(x,y,TS,TS);
+      ctx.fillStyle='rgba(255,200,200,.045)';ctx.fillRect(x,y,TS,3);
+      ctx.fillStyle='#8a2f3a';ctx.fillRect(x+6,y+6,4,4);
+      ctx.fillStyle='rgba(0,0,0,.06)';if((tx*5+ty*9)%4===0)ctx.fillRect(x+2,y+11,5,2); break;}
+    case 't': ctx.fillStyle='#a8804e';ctx.fillRect(x,y,TS,TS);
+      ctx.fillStyle='rgba(255,240,200,.08)';ctx.fillRect(x,y,TS,4);
+      ctx.fillStyle='#9a7444';ctx.fillRect(x,y+7,TS,1); break;
+    case 'd': // porta: pavimento + battente con cornice
+      drawTileBase(m.outdoor?'s':'.',tx,ty,m);
+      ctx.fillStyle='#3c2614';ctx.fillRect(x,y-1,TS,TS-1);
+      ctx.fillStyle='#5a3a22';ctx.fillRect(x+2,y,TS-4,TS-4);
+      ctx.fillStyle='rgba(255,220,160,.12)';ctx.fillRect(x+2,y,TS-4,3);
+      ctx.fillStyle='#d4a24e';ctx.fillRect(x+TS-6,y+7,2,2); break;
+    case 'X': drawTileBase('.',tx,ty,m); // scala a gradini
+      for(let i=0;i<4;i++){ctx.fillStyle='#6a5238';ctx.fillRect(x,y+i*4,TS,2);
+        ctx.fillStyle='rgba(255,230,180,.10)';ctx.fillRect(x,y+i*4,TS,1);
+        ctx.fillStyle='rgba(0,0,0,.18)';ctx.fillRect(x,y+i*4+2,TS,1);} break;
+    case '#': case 'W': case 'E': {
+      const below=tileAt(m,tx,ty+1);
+      const face=!'#WE'.includes(below);
+      if(!face){ // massa interna del muro: coperchio scuro
+        ctx.fillStyle=m.outdoor?'#6e4434':'#241822';ctx.fillRect(x,y,TS,TS);
+        ctx.fillStyle='rgba(255,255,255,.02)';ctx.fillRect(x,y,TS,2); break; }
+      // coperchio (top) illuminato
+      ctx.fillStyle=m.outdoor?'#8a5a46':'#473042';ctx.fillRect(x,y,TS,5);
+      ctx.fillStyle='rgba(255,240,210,.12)';ctx.fillRect(x,y,TS,2);
+      // faccia frontale estrusa con gradiente verticale (a fasce, niente oggetti gradient)
+      const fc=m.outdoor?['#c09070','#b88868','#a87a5c','#946a50']:['#7a4e64','#6e4458','#623c4e','#523244'];
+      for(let i=0;i<4;i++){ctx.fillStyle=fc[i];ctx.fillRect(x,y+5+i*3,TS,3);}
+      ctx.fillStyle=m.outdoor?'#7e5a44':'#42283a';ctx.fillRect(x,y+TS-2,TS,2); // battiscopa
+      ctx.fillStyle='rgba(0,0,0,.22)';ctx.fillRect(x,y+5,TS,1); // sottocoperchio
+      // giunti pannelli
+      ctx.fillStyle='rgba(0,0,0,.10)';if(tx%2===0)ctx.fillRect(x,y+5,1,TS-7);
+      if(c==='W'){ // finestra con riflesso diagonale
+        ctx.fillStyle='#1c2a3a';ctx.fillRect(x+1,y+6,TS-2,8);
+        ctx.fillStyle='#9ad0e8';ctx.fillRect(x+2,y+7,TS-4,6);
+        ctx.fillStyle='rgba(255,255,255,.45)';ctx.beginPath();
+        ctx.moveTo(x+3,y+13);ctx.lineTo(x+7,y+7);ctx.lineTo(x+9,y+7);ctx.lineTo(x+5,y+13);ctx.closePath();ctx.fill();
+        ctx.strokeStyle='#2a2430';ctx.strokeRect(x+2.5,y+7.5,TS-5,5);
+      }
+      if(c==='E'){ /* lo schermo viene ridisegnato sopra in blocco */ }
+      break;}
+    default: ctx.fillStyle='#101016';ctx.fillRect(x,y,TS,TS);
+  }
+  aoPass(c,tx,ty,m);
+}
+/* oggetti alti, in y-sort */
+const TALL={
+ 'P':(x,y,m)=>{ // pianta o albero
+   const out=m.outdoor;
+   ctx.fillStyle='rgba(0,0,0,.25)';ctx.beginPath();ctx.ellipse(x+8,y+14,7,3,0,0,7);ctx.fill();
+   if(out){ctx.fillStyle='#5a3a22';ctx.fillRect(x+6,y-2,4,16);
+     ctx.fillStyle='#2f6a2f';ctx.beginPath();ctx.arc(x+8,y-8,10,0,7);ctx.fill();
+     ctx.fillStyle='#3a7a3a';ctx.beginPath();ctx.arc(x+5,y-11,6,0,7);ctx.fill();}
+   else{ctx.fillStyle='#8a4a2a';ctx.fillRect(x+4,y+6,8,8);
+     ctx.fillStyle='#3a7a3a';ctx.beginPath();ctx.arc(x+8,y+2,7,0,7);ctx.fill();
+     ctx.fillStyle='#469046';ctx.beginPath();ctx.arc(x+5,y-1,4,0,7);ctx.fill();}
+ },
+ 'T':(x,y)=>{ctx.fillStyle='rgba(0,0,0,.16)';ctx.fillRect(x-1,y+12,TS+2,5);
+   ctx.fillStyle='rgba(0,0,0,.24)';ctx.fillRect(x,y+13,TS,3);
+   ctx.fillStyle='#6a4a2e';ctx.fillRect(x,y+2,TS,12);
+   ctx.fillStyle='#5a3c24';ctx.fillRect(x+TS-3,y+2,3,12);
+   ctx.fillStyle='#7e5a38';ctx.fillRect(x,y,TS,6);
+   ctx.fillStyle='#8e6a44';ctx.fillRect(x,y,TS,2);
+   ctx.fillStyle='#caa86a';ctx.fillRect(x+3,y+1,7,4);ctx.fillStyle='rgba(255,255,255,.25)';ctx.fillRect(x+3,y+1,7,1);},
+ 'K':(x,y)=>{ctx.fillStyle='rgba(0,0,0,.2)';ctx.fillRect(x,y+14,TS,3);
+   ctx.fillStyle='#4a3050';ctx.fillRect(x,y+3,TS,12);
+   ctx.fillStyle='#3c2742';ctx.fillRect(x+TS-3,y+3,3,12);
+   ctx.fillStyle='#5e3e66';ctx.fillRect(x,y,TS,7);
+   ctx.fillStyle='#6e4a78';ctx.fillRect(x,y,TS,2);
+   ctx.fillStyle='#d4a24e';ctx.fillRect(x,y+6,TS,1);},
+ 'S':(x,y)=>{ctx.fillStyle='rgba(0,0,0,.16)';ctx.fillRect(x-1,y+12,TS+2,5);
+   ctx.fillStyle='rgba(0,0,0,.24)';ctx.fillRect(x,y+13,TS,3);
+   ctx.fillStyle='#8a4a3a';ctx.fillRect(x,y+2,TS,12);
+   ctx.fillStyle='#743c2e';ctx.fillRect(x+TS-3,y+2,3,12);
+   ctx.fillStyle='#a85a46';ctx.fillRect(x+1,y+4,TS-2,6);
+   ctx.fillStyle='#b86a54';ctx.fillRect(x+1,y+4,TS-2,2);
+   ctx.fillStyle='#7a4032';ctx.fillRect(x,y,TS,5);
+   ctx.fillStyle='rgba(255,255,255,.10)';ctx.fillRect(x,y,TS,1);},
+ 'V':(x,y)=>{ctx.fillStyle='#24344e';ctx.fillRect(x+1,y-8,14,24);ctx.fillStyle='#3a5478';ctx.fillRect(x+2,y-7,12,3);
+   ctx.fillStyle='#9ad0e8';ctx.fillRect(x+3,y-3,7,12);ctx.fillStyle='#c43330';ctx.fillRect(x+11,y-2,3,3);
+   ctx.fillStyle='#d4a24e';ctx.fillRect(x+11,y+3,3,3);},
+ 'B':(x,y)=>{ctx.fillStyle='#5a3a22';ctx.fillRect(x,y-6,TS,18);ctx.fillStyle='#e8dcc0';ctx.fillRect(x+2,y-4,12,12);
+   ctx.fillStyle='#c43330';ctx.fillRect(x+3,y-3,4,3);ctx.fillStyle='#3a6ea5';ctx.fillRect(x+9,y-3,4,4);
+   ctx.fillStyle='#555';ctx.fillRect(x+3,y+2,10,1);ctx.fillRect(x+3,y+5,8,1);},
+ 'C':(x,y)=>{ctx.fillStyle='rgba(0,0,0,.2)';ctx.fillRect(x+2,y+12,12,3);
+   ctx.fillStyle='#7e2730';ctx.fillRect(x+2,y+4,12,9);ctx.fillStyle='#8e2f3a';ctx.fillRect(x+2,y,12,6);},
+ 'M':(x,y)=>{ctx.fillStyle='rgba(0,0,0,.25)';ctx.beginPath();ctx.ellipse(x+8,y+14,6,2,0,0,7);ctx.fill();
+   ctx.fillStyle='#2a2a32';ctx.fillRect(x+7,y-4,2,18);ctx.fillRect(x+4,y+12,8,2);
+   ctx.fillStyle='#d4a24e';ctx.beginPath();ctx.arc(x+8,y-7,4,0,7);ctx.fill();
+   ctx.fillStyle='#9a7430';ctx.fillRect(x+6,y-8,4,1);ctx.fillRect(x+6,y-6,4,1);},
+ 'Y':(x,y)=>{ctx.fillStyle='#24344e';ctx.fillRect(x,y-8,TS,24);ctx.fillStyle='#9ad0e8';ctx.fillRect(x+2,y-6,12,16);
+   ctx.fillStyle='#d4a24e';ctx.fillRect(x+7,y-2,2,8);ctx.beginPath();ctx.arc(x+8,y-3,3,0,7);ctx.fill();},
+};
+
+/* ═══════════ CAMERE / MONDO ═══════════ */
+function curMap(){return MAPS[G.room];}
+function setRoom(r,tx,ty,dir){
+  G.room=r; P.x=tx*TS+8; P.y=ty*TS+12; if(dir!==undefined)P.dir=dir;
+  G.cam.snap=true; G.fp=false;
+  if((r.startsWith('sala'))&&!G.flags.fpHint){G.flags.fpHint=true;G.toast={t:3,txt:'Tasto F: vista in PRIMA PERSONA al leggio'};}
+  else G.toast={t:1.6,txt:MAPS[r].name};
+  tone(440,.05);tone(660,.05,'square',.04,.05);
+  maybeEvent(r);
+}
+/* ── EVENTI CASUALI ── */
+const EVENTS=[
+ {room:'corridoio',min:1,f:()=>say(["Rina ti sfreccia accanto con un vassoio: «CAFFÈ BOLLENTE, CAFFÈ BOLLENTEEE!»","(Ti scansi per un soffio. Da una sala qualcuno applaude.)"])},
+ {room:'corridoio',min:2,f:()=>say(["Dalla Sala Musica filtra un vocalizzo lunghissimo... poi un colpo di tosse... poi: «BUONA LA SECONDA!»"])},
+ {room:'reception',min:1,f:()=>say(["Arriva un corriere con uno scatolone: «Copioni per la settimana.» Patrizia firma senza nemmeno guardarlo.","Patrizia: «Quaranta chili di parole. Le sollevo meglio io di quelli della palestra.»"],{name:CAST.reception})},
+ {room:'piano2',min:1,f:()=>say(["Dal divanetto, due doppiatori discutono fitto: «...e io gli ho detto: la pausa VA respirata, non contata!»","(Annuiscono entrambi, gravissimi, come se fosse politica estera.)"])},
+ {room:'mensa',min:2,f:()=>say(["Furio alza il bicchiere verso di te: «Alla voce nuova! Che i tuoi anelli siano sempre buoni alla prima!»","(Mezzo tavolo si unisce al brindisi. L'altra metà sta ripassando copioni.)"])},
+ {room:'corridoio',min:3,f:()=>say(["Nino esce dalla Sala 1 con gli occhi enormi: «L'HO DETTA. La battuta. L'HO DETTA GIUSTA!»","(Stringe il copione come una coppa. Te lo ricorderai, questo momento.)"])},
+];
+function maybeEvent(r){
+  if(G.eventsToday>=2||G.state!=='play'||G.dialog)return;
+  if(Math.random()>=.16)return;
+  const pool=EVENTS.filter(e=>e.room===r&&G.day>=e.min&&!e.done);
+  if(!pool.length)return;
+  const ev=rndOf(pool); ev.done=true; G.eventsToday++;
+  setTimeout(()=>{ if(G.state==='play'&&!G.dialog) ev.f(); },350);
+}
+function tryMove(dt){
+  let dx=0,dy=0;
+  if(K['ArrowUp']||K['w'])dy=-1; else if(K['ArrowDown']||K['s'])dy=1;
+  if(K['ArrowLeft']||K['a'])dx=-1; else if(K['ArrowRight']||K['d'])dx=1;
+  P.moving=(dx||dy);
+  if(!P.moving){P.frame=0;return;}
+  if(dy<0)P.dir=0; else if(dy>0)P.dir=2; else if(dx>0)P.dir=1; else if(dx<0)P.dir=3;
+  const m=curMap(), sp=P.spd*dt, len=Math.hypot(dx,dy);
+  const nx=P.x+dx/len*sp, ny=P.y+dy/len*sp;
+  const can=(px,py)=>{
+    for(const [ox,oy] of [[-4,-2],[4,-2],[-4,2],[4,2]]){
+      if(isSolid(m,Math.floor((px+ox)/TS),Math.floor((py+oy)/TS)))return false;
+    }
+    // auto/moto solide nel parcheggio
+    if(G.room==='parcheggio'){
+      for(const c of CARS){ if(px>c.x-6&&px<c.x+38&&py>c.y&&py<c.y+30)return false; }
+    }
+    return true;
+  };
+  if(can(nx,P.y))P.x=nx;
+  if(can(P.x,ny))P.y=ny;
+  P.ft+=dt; if(P.ft>.16){P.ft=0;P.frame=(P.frame+1)%4; if(P.frame%2)step();}
+  // trigger porte/scale
+  const tx=Math.floor(P.x/TS),ty=Math.floor(P.y/TS);
+  const c=tileAt(m,tx,ty);
+  const dlist=DOORS[G.room]||[];
+  for(const d of dlist){
+    if(d.x===tx&&d.y===ty){
+      if(d.gate&&!G.checkedIn){
+        P.x-=10; say("La porta non si apre. Un cartello: «ACCESSO ALLE SALE SOLO DOPO L'ACCETTAZIONE IN RECEPTION».");
+        return;
+      }
+      setRoom(d.to[0],d.to[1],d.to[2],d.to[3]); return;
+    }
+  }
+  if(c==='X'){ // scala: scegli quella sulle coordinate esatte
+    let st=null;
+    for(const d of dlist){ if(!d.stair)continue; if(d.x===tx&&d.y===ty){st=d;break;} if(!st)st=d; }
+    if(st){ setRoom(st.to[0],st.to[1],st.to[2],st.to[3]); return; }
+  }
+}
+function interact(){
+  const m=curMap();
+  const fx=P.x+[0,12,0,-12][P.dir], fy=P.y+[-12,0,12,0][P.dir];
+  // NPC
+  for(const n of NPCS){
+    if(n.room!==G.room||n.hidden)continue;
+    if(Math.hypot(n.x-fx,n.y-fy)<20||Math.hypot(n.x-P.x,n.y-P.y)<18){
+      n.dir=[2,3,0,1][P.dir]; blip(); n.talk(); return;
+    }
+  }
+  // oggetti
+  const tx=Math.floor(fx/TS),ty=Math.floor(fy/TS);
+  // raccolta commissione
+  if(G.errand&&!G.errand.carrying&&G.room===G.errand.room&&
+     tx>=G.errand.x&&tx<G.errand.x+G.errand.w&&ty>=G.errand.y&&ty<G.errand.y+G.errand.h){
+    G.errand.carrying=true; okJ(); if(G.errand.obj.includes('panoramico'))unlockTerm('panoramico');
+    say([G.errand.found,"(Consegna a chi l'ha chiesto: ti aspetta in "+SALA_NAME[G.errand.dirRoom]+".)"]);
+    return;
+  }
+  for(const it of (ITEMS[G.room]||[])){
+    if(it.carSpot)continue;
+    if(tx>=it.x&&tx<it.x+it.w&&ty>=it.y&&ty<it.y+it.h){blip();it.f();return;}
+  }
+  // auto del giocatore
+  if(G.room==='parcheggio'){
+    for(const c of CARS){
+      if(fx>c.x-6&&fx<c.x+40&&fy>c.y-4&&fy<c.y+30){
+        blip();
+        if(c.mine){
+          if(G.dayDone){
+            say(["Giornata chiusa. "+(G.vehicle==='auto'?"L'utilitaria ti aspetta, tiepida di sole.":"La moto ti aspetta, il casco appeso al manubrio."),"Torni a casa?"],
+              {choice:{opts:['Sì, a casa','Resto ancora'],cb:(sel)=>{
+                if(sel===0) enterSummary();
+                else say("Lo studio di sera ha un silenzio bellissimo. Goditelo.");
+              }}});
+          } else if(G.checkedIn){
+            say(G.vehicle==='auto'?
+              "Non puoi andartene ora: hai ancora turni in bacheca! Il navigatore ti guarda con disapprovazione.":
+              "Il casco ti fissa. Hai ancora turni da fare: la moto può aspettare.");
+          } else say(G.vehicle==='auto'?
+            "La tua fedele utilitaria. Il navigatore ha la voce di un doppiatore famosissimo. Ti perdi apposta, ogni tanto.":
+            "La tua moto. Il casco attutisce tutto: dentro, la tua voce sembra GIGANTESCA. Ti piace da matti.");
+        }
+        else say(rndOf(["Un'auto parcheggiata. Dall'autoradio esce un audiolibro... letto benissimo, peraltro.","Auto del personale. L'adesivo dice: «Il mio altro veicolo è un carrello del fonico».","C'è un copione dimenticato sul cruscotto. Pagina 42, tutta evidenziata.","Sul sedile posteriore: tre copioni, un termos e una sciarpa. Vita da turnista."]));
+        return;
+      }
+    }
+  }
+}
+
+/* auto nel parcheggio */
+const CARS=[
+ {x:5*TS+2,y:7*TS+4,color:'#7a3a9a'},
+ {x:13*TS+2,y:7*TS+4,color:'#3a7a5a'},
+ {x:21*TS+2,y:7*TS+4,color:'#9a8a3a'},
+ {x:25*TS+2,y:7*TS+4,color:'#4a4a5a'},
+];
+let MINE=null; // aggiunta nell'intro
+
+/* ═══════════ NPC UPDATE ═══════════ */
+function updNPCs(dt){
+  for(const n of NPCS){
+    if(n.room!==G.room||n.static||n.hidden)continue;
+    n.wt-=dt;
+    if(n.wt<=0){ n.wt=.8+Math.random()*1.6;
+      if(Math.random()<.4){n.vx=0;n.vy=0;}
+      else{const d=Math.floor(Math.random()*4);n.dir=d;
+        n.vx=[0,1,0,-1][d]*n.spd; n.vy=[-1,0,1,0][d]*n.spd;}
+    }
+    if(n.vx||n.vy){
+      const m=curMap(),nx=n.x+n.vx*dt,ny=n.y+n.vy*dt;
+      const [x0,y0,x1,y1]=n.wander||[1,1,m.w-2,m.h-2];
+      const ok=(px,py)=>px>x0*TS&&px<x1*TS+TS&&py>y0*TS&&py<y1*TS+TS&&
+        !isSolid(m,Math.floor(px/TS),Math.floor((py)/TS))&&Math.hypot(px-P.x,py-P.y)>14;
+      if(ok(nx,ny)){n.x=nx;n.y=ny;n.ft+=dt;if(n.ft>.2){n.ft=0;n.frame=(n.frame+1)%4;}}
+      else{n.vx=0;n.vy=0;}
+    } else n.frame=0;
+  }
+}
+
+/* ═══════════ RENDER MONDO ═══════════ */
+function drawWorld(){
+  const m=curMap();
+  // camera fluida (lerp)
+  const mw=m.w*TS,mh=m.h*TS;
+  let tx=Math.max(0,Math.min(mw-VW,P.x-VW/2));
+  let ty=Math.max(0,Math.min(mh-VH,P.y-VH/2));
+  if(mw<VW)tx=(mw-VW)/2; if(mh<VH)ty=(mh-VH)/2;
+  if(G.cam.snap){G.cam.x=tx;G.cam.y=ty;G.cam.snap=false;}
+  else{const a=.18; G.cam.x+=(tx-G.cam.x)*a; G.cam.y+=(ty-G.cam.y)*a;}
+  if(Math.abs(G.cam.x-tx)<.4)G.cam.x=tx; if(Math.abs(G.cam.y-ty)<.4)G.cam.y=ty;
+  ctx.save();
+  ctx.fillStyle='#0a0810';ctx.fillRect(0,0,VW,VH+HUD);
+  ctx.translate(-Math.round(G.cam.x),-Math.round(G.cam.y)+HUD);
+  // base
+  for(let y=0;y<m.h;y++)for(let x=0;x<m.w;x++){
+    const c=m.rows[y][x];
+    if(TALL[c]){ drawTileBase(m.outdoor?'g':(c==='C'?'.':((G.room==='reception'&&y>=5)||((G.room.startsWith('sala')||G.room==='salam')&&y>=6)?',':'.')),x,y,m); }
+    else drawTileBase(c,x,y,m);
+  }
+  // pozze di luce (lampade 'l', insegne 'V'/'Y') — pseudo-3D lighting
+  for(let y=0;y<m.h;y++)for(let x=0;x<m.w;x++){
+    const c=m.rows[y][x];
+    if(c==='l'||c==='V'||c==='Y'){
+      const cx=x*TS+8,cy=y*TS+(c==='l'?8:20),R=c==='l'?34:26;
+      const lp=ctx.createRadialGradient(cx,cy,2,cx,cy,R);
+      const col=c==='V'?'140,190,255':'255,220,160';
+      lp.addColorStop(0,'rgba('+col+',.14)');lp.addColorStop(1,'transparent');
+      ctx.fillStyle=lp;ctx.beginPath();ctx.arc(cx,cy,R,0,7);ctx.fill();
+    }
+  }
+  // schermo sala (blocco continuo sul muro)
+  if(m.screen){
+    let x0=null,x1=null,sy=0;
+    for(let y=0;y<m.h;y++)for(let x=0;x<m.w;x++)if(m.rows[y][x]==='E'){if(x0===null){x0=x;sy=y;}x1=x;}
+    if(x0!==null) drawScreenScene((G.room.startsWith('sala')?sceneFor(G.room):m.screen),x0*TS+2,sy*TS+3,(x1-x0+1)*TS-4,TS+8);
+  }
+  // y-sort
+  const ents=[];
+  for(let y=0;y<m.h;y++)for(let x=0;x<m.w;x++){
+    const c=m.rows[y][x];
+    if(TALL[c])ents.push({sy:(y+1)*TS,f:()=>TALL[c](x*TS,y*TS,m)});
+  }
+  if(G.room==='parcheggio'){
+    for(const c of CARS){ if(c.mine)continue; ents.push({sy:c.y+28,f:()=>drawCar(c.x,c.y,c.color)}); }
+    if(MINE)ents.push({sy:MINE.y+28,f:()=>MINE.draw()});
+  }
+  for(const n of NPCS)if(n.room===G.room&&!n.hidden)
+    ents.push({sy:n.y,f:()=>drawPerson(n.x,n.y,n.dir,(n.vx||n.vy)?n.frame:0,n)});
+  if(G.state!=='intro'||G.introT>3.4)
+    ents.push({sy:P.y,f:()=>drawPerson(P.x,P.y,P.dir,P.moving?P.frame:0,
+      {skin:'#e8b88a',hair:'#2a1c14',shirt:OUTFITS[G.outfit].shirt,pants:OUTFITS[G.outfit].pants})});
+  ents.sort((a,b)=>a.sy-b.sy).forEach(e=>e.f());
+  // cono di luce dello schermo (sale)
+  if(m.screen){
+    let x0=null,x1=null,sy=0;
+    for(let y=0;y<m.h;y++)for(let x=0;x<m.w;x++)if(m.rows[y][x]==='E'){if(x0===null){x0=x;sy=y;}x1=x;}
+    if(x0!==null){
+      const lx0=x0*TS,lx1=(x1+1)*TS,ly=(sy+1)*TS+8;
+      const lg=ctx.createLinearGradient(0,ly,0,ly+86);
+      lg.addColorStop(0,'rgba(212,184,128,.11)');lg.addColorStop(1,'transparent');
+      ctx.fillStyle=lg;
+      ctx.beginPath();ctx.moveTo(lx0,ly);ctx.lineTo(lx1,ly);ctx.lineTo(lx1+26,ly+86);ctx.lineTo(lx0-26,ly+86);ctx.closePath();ctx.fill();
+      // pulviscolo nel fascio
+      for(let i=0;i<8;i++){
+        const px2=lx0-10+((i*47+scrT*7)%((lx1-lx0)+20)), py2=ly+6+((i*31+scrT*11)%72);
+        ctx.fillStyle='rgba(255,236,190,'+(0.05+0.05*Math.sin(scrT*2+i*1.7)).toFixed(3)+')';
+        ctx.fillRect(px2,py2,1.5,1.5);
+      }
+    }
+  }
+  // insegna sul palazzo
+  if(G.room==='parcheggio'){
+    ctx.fillStyle='#1a1020';ctx.fillRect(9*TS,1*TS-6,12*TS,14);
+    ctx.fillStyle='#d4a24e';ctx.font='bold 9px monospace';
+    const t='REAL DUBBING';ctx.fillText(t,15*TS-ctx.measureText(t).width/2,1*TS+4);
+    ctx.fillStyle=Math.sin(scrT*4)>0?'#c43330':'#5a1a1a';ctx.fillRect(9*TS+3,1*TS-3,3,3);ctx.fillRect(21*TS-6,1*TS-3,3,3);
+  }
+  ctx.restore();
+  // atmosfera della giornata (solo esterni)
+  if(curMap().outdoor){
+    if(G.day===2){ ctx.fillStyle='rgba(90,100,130,.14)'; ctx.fillRect(0,0,VW,VH+HUD); }
+    else if(G.day>=3){ ctx.fillStyle='rgba(212,140,60,.12)'; ctx.fillRect(0,0,VW,VH+HUD); }
+  }
+  // profondità pseudo-3D: scuro in alto (lontano), chiaro in basso (vicino)
+  const dz=ctx.createLinearGradient(0,HUD,0,VH+HUD);
+  dz.addColorStop(0,'rgba(4,2,10,.22)');dz.addColorStop(.45,'transparent');
+  dz.addColorStop(1,'rgba(255,240,210,.04)');
+  ctx.fillStyle=dz;ctx.fillRect(0,HUD,VW,VH);
+  // vignetta cinematografica
+  const vg=ctx.createRadialGradient(VW/2,(VH+HUD)/2,VH*.62,VW/2,(VH+HUD)/2,VH*1.06);
+  vg.addColorStop(0,'transparent');vg.addColorStop(1,'rgba(0,0,0,.34)');
+  ctx.fillStyle=vg;ctx.fillRect(0,0,VW,VH+HUD);
+}
+
+/* ═══════════ PRIMA PERSONA (al leggio) ═══════════ */
+function drawFP(){
+  const m=curMap();
+  // ambiente prospettico
+  ctx.fillStyle='#0b0810';ctx.fillRect(0,0,VW,VH+HUD);
+  // pavimento moquette in prospettiva
+  const fg=ctx.createLinearGradient(0,200,0,VH+HUD);
+  fg.addColorStop(0,'#241c30');fg.addColorStop(1,'#100c18');
+  ctx.fillStyle=fg;
+  ctx.beginPath();ctx.moveTo(60,200);ctx.lineTo(VW-60,200);ctx.lineTo(VW+80,VH+HUD);ctx.lineTo(-80,VH+HUD);ctx.closePath();ctx.fill();
+  // pareti laterali
+  ctx.fillStyle='#161020';
+  ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(60,40);ctx.lineTo(60,200);ctx.lineTo(0,VH+HUD);ctx.closePath();ctx.fill();
+  ctx.beginPath();ctx.moveTo(VW,0);ctx.lineTo(VW-60,40);ctx.lineTo(VW-60,200);ctx.lineTo(VW,VH+HUD);ctx.closePath();ctx.fill();
+  ctx.fillStyle='#120d1a';ctx.fillRect(60,0,VW-120,40);
+  // pannelli fonoassorbenti
+  ctx.fillStyle='rgba(255,255,255,.03)';
+  for(let i=0;i<5;i++){ctx.fillRect(8,30+i*52,40,40);ctx.fillRect(VW-48,30+i*52,40,40);}
+  // schermo grande
+  drawScreenScene(sceneFor(G.room)||'film',100,48,280,110);
+  ctx.strokeStyle='#2a2438';ctx.lineWidth=3;ctx.strokeRect(96,44,288,118);ctx.lineWidth=1;
+  // cono di luce dello schermo
+  const lg=ctx.createLinearGradient(0,160,0,300);
+  lg.addColorStop(0,'rgba(212,180,120,.10)');lg.addColorStop(1,'transparent');
+  ctx.fillStyle=lg;
+  ctx.beginPath();ctx.moveTo(100,160);ctx.lineTo(380,160);ctx.lineTo(460,300);ctx.lineTo(20,300);ctx.closePath();ctx.fill();
+  // cabina regia (destra): vetro + sagome
+  ctx.fillStyle='#0d1420';rr(VW-118,176,86,52,6);ctx.fill();
+  ctx.strokeStyle='#26334a';rr(VW-118,176,86,52,6);ctx.stroke();
+  ctx.fillStyle='rgba(140,180,230,.10)';rr(VW-114,180,78,30,4);ctx.fill();
+  // sagoma fonico + led
+  ctx.fillStyle='#0a0e16';ctx.beginPath();ctx.arc(VW-92,206,7,0,7);ctx.fill();ctx.fillRect(VW-100,210,17,12);
+  ctx.fillStyle=Math.sin(scrT*5)>0?'#c43330':'#5a1a1a';ctx.beginPath();ctx.arc(VW-44,184,2.5,0,7);ctx.fill();
+  ctx.fillStyle='#94816d';ctx.font='6px monospace';ctx.fillText('REC',VW-40,187);
+  // direttore (sagoma a sinistra, di spalle)
+  ctx.fillStyle='#0a0a12';ctx.beginPath();ctx.arc(76,232,9,0,7);ctx.fill();ctx.fillRect(64,240,24,26);
+  const dn=NPCS.find(n=>n.dirRoom===G.room);
+  if(dn){ctx.fillStyle=dn.shirt;ctx.fillRect(64,240,24,8);}
+  // asta microfono dall'alto
+  ctx.strokeStyle='#1c1c26';ctx.lineWidth=4;
+  ctx.beginPath();ctx.moveTo(VW/2+90,0);ctx.lineTo(VW/2+24,150);ctx.stroke();ctx.lineWidth=1;
+  ctx.fillStyle='#23232e';rr(VW/2+6,148,38,20,9);ctx.fill();
+  ctx.fillStyle='#3a3a48';for(let i=0;i<4;i++)ctx.fillRect(VW/2+10+i*8,151,3,14);
+  // leggio col copione
+  ctx.fillStyle='#1c1410';ctx.beginPath();
+  ctx.moveTo(VW/2-86,236);ctx.lineTo(VW/2+86,236);ctx.lineTo(VW/2+104,VH+HUD);ctx.lineTo(VW/2-104,VH+HUD);ctx.closePath();ctx.fill();
+  ctx.fillStyle='#f3e8d2';
+  ctx.beginPath();ctx.moveTo(VW/2-70,244);ctx.lineTo(VW/2+70,244);ctx.lineTo(VW/2+84,VH+HUD-6);ctx.lineTo(VW/2-84,VH+HUD-6);ctx.closePath();ctx.fill();
+  // testo copione: turno corrente di questa sala
+  const sh=G.shifts.find(s=>s.room===G.room&&s.score===null)||G.shifts.find(s=>s.room===G.room);
+  ctx.fillStyle='#3a3026';ctx.font='bold 9px monospace';
+  ctx.fillText(sh?sh.titolo:'«COPIONE»',VW/2-64,260);
+  ctx.fillStyle='#6a5a48';ctx.font='8px monospace';
+  if(sh&&sh.cfg&&sh.cfg.words){ wrap(sh.cfg.words,150).slice(0,2).forEach((l,i)=>ctx.fillText(l,VW/2-64,274+i*11)); }
+  else ctx.fillText(sh?sh.prodotto:'(scena del giorno)',VW/2-64,274);
+  ctx.fillStyle='#9a8a72';ctx.fillText('anello 7 · scena 42',VW/2-64,VH+HUD-14);
+  // vignetta
+  const vg=ctx.createRadialGradient(VW/2,170,80,VW/2,170,320);
+  vg.addColorStop(0,'transparent');vg.addColorStop(1,'rgba(0,0,0,.42)');
+  ctx.fillStyle=vg;ctx.fillRect(0,0,VW,VH+HUD);
+  ctx.fillStyle='#94816d';ctx.font='8px monospace';
+  ctx.fillText(MAPS[G.room].name+' · vista leggio — F o SPAZIO per uscire',VW/2-128,VH+HUD-2);
+}
+
+/* ═══════════ HUD / DIALOG / MENU ═══════════ */
+function drawHUD(){
+  const hg=ctx.createLinearGradient(0,0,VW,0);
+  hg.addColorStop(0,'#1a1226');hg.addColorStop(.5,'#161020');hg.addColorStop(1,'#1a1226');
+  ctx.fillStyle=hg;ctx.fillRect(0,0,VW,HUD);
+  ctx.fillStyle='rgba(212,162,78,.35)';ctx.fillRect(0,HUD-1,VW,1);
+  ctx.fillStyle='#d4a24e';ctx.font='bold 9px monospace';
+  const h=String(Math.floor(G.clock/60)).padStart(2,'0'),mi=String(G.clock%60).padStart(2,'0');
+  let turno='— giornata finita: vai al PARCHEGGIO —';
+  if(!G.dayDone){const s=G.shifts[G.shiftIdx];if(s)turno='Turno '+s.h+' · '+s.sala+' · '+s.titolo;}
+  if(!G.checkedIn)turno='Fai l\'accettazione in RECEPTION';
+  ctx.fillText('G'+G.day+' '+h+':'+mi,6,11);
+  ctx.fillStyle='#cfc4ae';ctx.fillText(turno,72,11);
+  if(G.name){
+    const rep=(G.rep>=0?'+':'')+G.rep;
+    const nm=G.name+(G.gettone?' ●':'')+' ♦'+rep+' ✦'+G.fama;
+    ctx.fillStyle=G.rep>=0?'#8db873':'#c46a6a';
+    let rx=VW-6-ctx.measureText(nm).width;
+    if(G.feedNew){ const ph='☎!';
+      ctx.fillStyle=Math.sin(scrT*6)>0?'#d4a24e':'#8a6a30';
+      ctx.fillText(ph,rx-ctx.measureText(ph).width-8,11);
+      ctx.fillStyle=G.rep>=0?'#8db873':'#c46a6a';
+    }
+    ctx.fillText(nm,rx,11);
+  }
+  if(G.toast&&G.toast.t>0){
+    const w=ctx.measureText(G.toast.txt).width+22;
+    ctx.fillStyle='rgba(12,10,18,.88)';rr(VW/2-w/2,24,w,17,8);ctx.fill();
+    ctx.strokeStyle='rgba(212,162,78,.4)';rr(VW/2-w/2,24,w,17,8);ctx.stroke();
+    ctx.fillStyle='#f3e8d2';ctx.fillText(G.toast.txt,VW/2-w/2+11,36);
+  }
+}
+function drawDialog(){
+  const d=G.dialog;if(!d)return;
+  const bx=8,bw=VW-16,bh=86,by=VH+HUD-bh-8;
+  ctx.fillStyle='rgba(0,0,0,.35)';rr(bx+3,by+4,bw,bh,10);ctx.fill();
+  ctx.fillStyle='rgba(14,11,20,.94)';rr(bx,by,bw,bh,10);ctx.fill();
+  const bg=ctx.createLinearGradient(bx,by,bx+bw,by);
+  bg.addColorStop(0,'#d4a24e');bg.addColorStop(.5,'#8a6a30');bg.addColorStop(1,'#d4a24e');
+  ctx.strokeStyle=bg;ctx.lineWidth=2;rr(bx+1,by+1,bw-2,bh-2,9);ctx.stroke();ctx.lineWidth=1;
+  let ty=by+18;
+  if(d.name){ctx.font='bold 10px monospace';
+    const nw=ctx.measureText(d.name).width+18;
+    ctx.fillStyle='#d4a24e';rr(bx+8,by-13,nw,16,8);ctx.fill();
+    ctx.fillStyle='#161020';ctx.fillText(d.name,bx+17,by-1);}
+  ctx.fillStyle='#f3e8d2';ctx.font='10px monospace';
+  const page=d.pages[d.i].slice(0,Math.floor(d.ch));
+  wrap(page,bw-24).slice(0,5).forEach(l=>{ctx.fillText(l,bx+12,ty);ty+=13;});
+  if(d.ch>=d.pages[d.i].length&&!d.choosing){
+    ctx.fillStyle='#d4a24e';ctx.fillText(Math.sin(scrT*5)>0?'▼':'▽',bx+bw-16,by+bh-8);
+  }
+  if(d.choosing){
+    const cw=110,chh=d.choice.opts.length*16+10,cx=bx+bw-cw-8,cy0=by-chh-6;
+    ctx.fillStyle='rgba(14,11,20,.96)';rr(cx,cy0,cw,chh,8);ctx.fill();
+    ctx.strokeStyle='#d4a24e';rr(cx+1,cy0+1,cw-2,chh-2,7);ctx.stroke();
+    d.choice.opts.forEach((o,i)=>{
+      ctx.fillStyle=i===d.sel?'#d4a24e':'#cfc4ae';
+      ctx.fillText((i===d.sel?'▶ ':'  ')+o,cx+8,cy0+16+i*16);
+    });
+  }
+}
+function updDialog(dt){
+  const d=G.dialog;if(!d)return;
+  if(d.ch<d.pages[d.i].length){d.ch+=dt*[18,34,60][G.txtSpeed-1];
+    if(Math.floor(d.ch)%3===0&&Math.random()<.3)blip();}
+}
+const MENU_ITEMS=['Riprendi','Telefono','Guardaroba','Dizionario','Impostazioni','Come si gioca'];
+function drawMenu(){
+  ctx.fillStyle='rgba(8,6,12,.88)';ctx.fillRect(0,0,VW,VH+HUD);
+  ctx.fillStyle='#d4a24e';ctx.font='bold 26px monospace';
+  ctx.fillText('SyncDub',VW/2-54,54);
+  ctx.font='9px monospace';ctx.fillStyle='#94816d';
+  ctx.fillText('un gioco sul doppiaggio · Real Dubbing',VW/2-100,68);
+  const m=G.menu;
+  if(m.sub===null){
+    MENU_ITEMS.forEach((it,i)=>{
+      ctx.font='bold 12px monospace';
+      ctx.fillStyle=i===m.sel?'#f3e8d2':'#94816d';
+      ctx.fillText((i===m.sel?'▶ ':'  ')+it,VW/2-70,100+i*22);
+    });
+  }else if(m.sub==='dizionario'){
+    ctx.fillStyle='#f3e8d2';ctx.font='bold 12px monospace';ctx.fillText('DIZIONARIO DI SALA',VW/2-66,92);
+    const keys=Object.keys(GLOSS);
+    ctx.font='9px monospace';
+    ctx.fillStyle='#94816d';ctx.fillText('termini imparati: '+G.gloss.size+'/'+keys.length+' · parla con tutti per impararli',54,106);
+    let y=124;
+    keys.forEach(k=>{
+      if(G.gloss.has(k)){
+        ctx.fillStyle='#d4a24e';ctx.font='bold 9px monospace';ctx.fillText(GLOSS[k].t,54,y);
+        ctx.fillStyle='#cfc4ae';ctx.font='8px monospace';
+        const ln=wrap(GLOSS[k].d,330);
+        ln.slice(0,2).forEach((l,i)=>ctx.fillText(l,126,y+i*9));
+        y+=Math.max(2,ln.slice(0,2).length)*9+4;
+      }else{
+        ctx.fillStyle='#4a4456';ctx.font='9px monospace';ctx.fillText('? ? ?',54,y);y+=13;
+      }
+    });
+  }else if(m.sub==='guardaroba'){
+    ctx.fillStyle='#f3e8d2';ctx.font='bold 12px monospace';ctx.fillText('GUARDAROBA',VW/2-36,100);
+    const o=OUTFITS[G.outfit];
+    ctx.font='12px monospace';ctx.fillStyle='#d4a24e';
+    ctx.fillText('◀  '+o.nome+'  ▶',VW/2-ctx.measureText('◀  '+o.nome+'  ▶').width/2,210);
+    // anteprima grande
+    ctx.save();ctx.translate(VW/2,165);ctx.scale(3,3);
+    drawPerson(0,0,2,Math.floor(scrT*3)%2?1:0,{skin:'#e8b88a',hair:'#2a1c14',shirt:o.shirt,pants:o.pants});
+    ctx.restore();
+    ctx.fillStyle='#94816d';ctx.font='9px monospace';ctx.fillText('frecce ◀ ▶ per cambiare · ESC per tornare',VW/2-110,250);
+  }else if(m.sub==='impostazioni'){
+    ctx.fillStyle='#f3e8d2';ctx.font='bold 12px monospace';ctx.fillText('IMPOSTAZIONI',VW/2-40,100);
+    const rows=[['Audio',G.audio?'ON':'OFF'],['Velocità testo',['Lenta','Normale','Veloce'][G.txtSpeed-1]]];
+    rows.forEach((r,i)=>{
+      ctx.font='12px monospace';
+      ctx.fillStyle=i===m.sel?'#d4a24e':'#94816d';
+      ctx.fillText((i===m.sel?'▶ ':'  ')+r[0],VW/2-90,140+i*22);
+      ctx.fillText(r[1],VW/2+50,140+i*22);
+    });
+    ctx.fillStyle='#94816d';ctx.font='9px monospace';ctx.fillText('frecce ◀ ▶ per cambiare · ESC per tornare',VW/2-110,220);
+  }else if(m.sub==='aiuto'){
+    ctx.fillStyle='#f3e8d2';ctx.font='bold 12px monospace';ctx.fillText('COME SI GIOCA',VW/2-44,90);
+    ctx.font='9px monospace';ctx.fillStyle='#cfc4ae';
+    ['Muoviti: FRECCE/WASD · Interagisci: SPAZIO o E · Menu: ESC',
+     'Telefono: P (VoxPop + fama) · Prima persona in sala: F',
+     '','1) Accettazione in reception, poi bacheca: 4 turni al giorno dalle 8:00',
+     '2) Ritardo oltre 30 min = la voce gira tra i direttori (-1 ♦)',
+     '3) Parla col FONICO prima del turno: un consiglio aiuta davvero',
+     '4) Sbagliato un anello? In SALA MIX (piano 2) si rifà, 1 al giorno',
+     '5) Commissioni dalla reception = +1 ♦ · Teatro = riscaldamento',
+     '6) Pranzo da Lina = +5 al prossimo turno · Telefono squilla = extra',
+     '','3 giornate, ♦ reputazione e ✦ fama. Vai male due volte e sei fuori.',
+     'Esplora: piano 2, mix, terrazza, magazzino... e il dizionario si riempie.'].forEach((l,i)=>ctx.fillText(l,46,110+i*13));
+  }
+}
+function menuKey(k){
+  const m=G.menu;
+  const N=MENU_ITEMS.length;
+  if(m.sub===null){
+    if(k==='ArrowUp'){m.sel=(m.sel+N-1)%N;blip();}
+    if(k==='ArrowDown'){m.sel=(m.sel+1)%N;blip();}
+    if(k===' '||k==='Enter'){
+      tone(740,.06);
+      if(m.sel===0){G.menu=null;return;}
+      if(m.sel===1){G.menu=null;openPhone();return;}
+      m.sub=['','','guardaroba','dizionario','impostazioni','aiuto'][m.sel];m.sel=0;
+    }
+    if(k==='Escape')G.menu=null;
+  }else if(m.sub==='guardaroba'){
+    if(k==='ArrowLeft'){G.outfit=(G.outfit+OUTFITS.length-1)%OUTFITS.length;blip();}
+    if(k==='ArrowRight'){G.outfit=(G.outfit+1)%OUTFITS.length;blip();}
+    if(k==='Escape'||k==='Enter'||k===' ')m.sub=null;
+  }else if(m.sub==='impostazioni'){
+    if(k==='ArrowUp'||k==='ArrowDown'){m.sel=1-m.sel;blip();}
+    if(k==='ArrowLeft'||k==='ArrowRight'){
+      if(m.sel===0)G.audio=!G.audio;
+      else G.txtSpeed=1+((G.txtSpeed-1+(k==='ArrowRight'?1:2))%3);
+      blip();
+    }
+    if(k==='Escape')m.sub=null;
+  }else{ if(k==='Escape'||k===' '||k==='Enter')m.sub=null; }
+}
+
+/* ═══════════ TITOLO & INTRO ═══════════ */
+function drawTitle(){
+  ctx.fillStyle='#0c0a14';ctx.fillRect(0,0,VW,VH+HUD);
+  // riflettori
+  for(const [lx,hue] of [[120,'212,162,78'],[360,'196,51,48']]){
+    const g=ctx.createRadialGradient(lx,0,10,lx,0,260);
+    g.addColorStop(0,'rgba('+hue+',.18)');g.addColorStop(1,'transparent');
+    ctx.fillStyle=g;ctx.fillRect(0,0,VW,VH+HUD);
+  }
+  ctx.fillStyle='#d4a24e';ctx.font='bold 44px monospace';
+  ctx.fillText('SyncDub',VW/2-92,120);
+  ctx.fillStyle='#94816d';ctx.font='11px monospace';
+  ctx.fillText('un gioco sul doppiaggio',VW/2-66,140);
+  ctx.fillText('~ studio REAL DUBBING ~',VW/2-69,156);
+  ctx.font='bold 12px monospace';ctx.fillStyle='#f3e8d2';
+  ctx.fillText('Oggi arrivi in:',VW/2-44,206);
+  ['AUTO','MOTO'].forEach((v,i)=>{
+    ctx.fillStyle=G.titleSel===i?'#d4a24e':'#5a5266';
+    ctx.fillText((G.titleSel===i?'▶ ':'  ')+v,VW/2-60+i*70,230);
+  });
+  if(Math.sin(scrT*3)>0){ctx.fillStyle='#cfc4ae';ctx.font='10px monospace';
+    ctx.fillText('premi SPAZIO o INVIO',VW/2-58,280);}
+  ctx.fillStyle='#3a3444';ctx.font='8px monospace';
+  ctx.fillText('personaggi di fantasia · frecce/WASD + SPAZIO + ESC',VW/2-118,316);
+}
+function startIntro(){
+  G.state='intro';G.introT=0;G.room='parcheggio';
+  buildDay(1); applyDirectors();
+  const spotX=9*TS+2,spotY=7*TS+4;
+  MINE={x:-60,y:12.5*TS,mine:true,color:G.vehicle==='auto'?'#3a6ea5':'#c43330',
+    draw(){G.vehicle==='auto'?drawCar(this.x,this.y,this.color):drawMoto(this.x+8,this.y+2,this.color);}};
+  CARS.push(MINE);
+  G.introScript={spotX,spotY};
+  P.x=spotX+38;P.y=spotY+30;P.dir=0;
+  const eng=G.vehicle==='moto'?190:98;
+  tone(eng,.4,'sawtooth',.05);tone(eng,.4,'sawtooth',.05,.4);
+}
+function updIntro(dt){
+  G.introT+=dt;const s=G.introScript,t=G.introT;
+  if(t<2.2){ MINE.x=-60+((s.spotX)- -60)*Math.min(1,t/2.2); MINE.y=12.5*TS; if(Math.random()<.1)tone((G.vehicle==='moto'?180:90)+Math.random()*30,.08,'sawtooth',.03);}
+  else if(t<3.4){ MINE.x=s.spotX; MINE.y=12.5*TS+(s.spotY-12.5*TS)*((t-2.2)/1.2); }
+  else if(t<3.6){ MINE.y=s.spotY; }
+  else if(t<3.9){ /* portiera */ if(!G.flags.door){G.flags.door=true;tone(300,.05);tone(220,.08,'square',.04,.08);} }
+  else{
+    G.state='play';
+    say(["(Eccoci. REAL DUBBING. Sono le 7:30: primo anello alle 8:00. C'è tempo... ma non troppo.)","(L'ingresso è lassù. Due chiacchiere in giro non fanno mai male: qui dentro le voci CONTANO.)","— FRECCE/WASD muovi · SPAZIO interagisci · P telefono · F prima persona in sala · ESC menu —"]);
+  }
+}
+
+/* ═══════════ INPUT ═══════════ */
+const K={};
+addEventListener('keydown',e=>{
+  let k=e.key; if(k.length===1)k=k.toLowerCase();
+  if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(k))e.preventDefault();
+  if(document.getElementById('nameBox').style.display==='block')return;
+  if(G.state==='title'){
+    if(k==='ArrowLeft'||k==='ArrowRight'){G.titleSel=1-G.titleSel;blip();}
+    if(k===' '||k==='Enter'){G.vehicle=G.titleSel===0?'auto':'moto';tone(740,.08);startIntro();}
+    return;
+  }
+  if(G.state==='intro')return;
+  if(G.state==='summary'){ if(k===' '||k==='Enter')summaryNext(); return; }
+  if(G.state==='ending'){ if(k==='Enter'&&G.ending.t>3)location.reload(); return; }
+  if(G.state==='minigame'&&G.mg){
+    if(G.mg.type==='breath'){ if(!e.repeat)G.mg.key(k,true); return; }
+    if(!e.repeat||G.mg.type==='urlo')G.mg.key(k);
+    return;
+  }
+  if(G.menu){menuKey(k);return;}
+  if(G.phoneUI){phoneKey(k);return;}
+  if(G.dialog){
+    const d=G.dialog;
+    if(d.choosing){
+      if(k==='ArrowUp'||k==='ArrowDown'){d.sel=1-d.sel;blip();}
+      if(k===' '||k==='Enter'||k==='e')dlgAdvance();
+      return;
+    }
+    if(k===' '||k==='Enter'||k==='e')dlgAdvance();
+    return;
+  }
+  if(k==='Escape'||k==='m'){if(G.fp){G.fp=false;tone(420,.05);return;}G.menu={sel:0,sub:null};tone(523,.06);return;}
+  if(k==='p'){openPhone();return;}
+  if(k==='f'){
+    if(G.room.startsWith('sala')||G.room==='salam'){G.fp=!G.fp;tone(G.fp?660:420,.06,'sine',.05);}
+    else G.toast={t:1.6,txt:'Prima persona: solo in sala di doppiaggio'};
+    return;
+  }
+  if((k===' '||k==='e'||k==='Enter')&&!e.repeat){ if(G.fp){G.fp=false;return;} interact(); }
+  K[k]=true;
+});
+addEventListener('keyup',e=>{
+  let k=e.key; if(k.length===1)k=k.toLowerCase();
+  K[k]=false;
+  if(G.state==='minigame'&&G.mg&&G.mg.type==='breath')G.mg.key(k,false);
+});
+/* touch */
+document.querySelectorAll('#touch button').forEach(b=>{
+  const k=b.dataset.k;
+  const dn=ev=>{ev.preventDefault();dispatchEvent(new KeyboardEvent('keydown',{key:k}));};
+  const up=ev=>{ev.preventDefault();dispatchEvent(new KeyboardEvent('keyup',{key:k}));};
+  b.addEventListener('pointerdown',dn);b.addEventListener('pointerup',up);b.addEventListener('pointerleave',up);
+});
+
+/* ═══════════ LOOP ═══════════ */
+let last=0;
+function loop(ts){
+  requestAnimationFrame(loop);
+  const dt=Math.min(.05,(ts-last)/1000)||0;last=ts;scrT+=dt;
+  if(G.state==='title'){drawTitle();return;}
+  if(G.state==='intro'){updIntro(dt);drawWorld();drawHUD();return;}
+  if(G.state==='minigame'&&G.mg){G.mg.update(dt);if(G.mg)G.mg.draw();return;}
+  if(G.state==='summary'){drawSummary();return;}
+  if(G.state==='ending'){G.ending.t+=dt;drawEnding();return;}
+  // play
+  const paused=G.dialog||G.menu||G.phoneUI;
+  if(!paused){
+    if(!G.fp)tryMove(dt);
+    updNPCs(dt);
+    phoneUpdate(dt);
+    G.clockAcc+=dt;
+    if(G.clockAcc>=1.2){G.clockAcc=0;G.clock++;}
+    if(G.toast)G.toast.t-=dt;
+  }
+  updDialog(dt);
+  if(G.fp){drawFP();}else{drawWorld();}
+  drawHUD();drawDialog();
+  if(G.phoneUI)drawPhoneUI();
+  if(G.menu)drawMenu();
+}
+requestAnimationFrame(loop);
+</script>
